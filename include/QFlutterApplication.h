@@ -9,6 +9,7 @@
 #include "FlutterTaskRunner.h"
 #include "FlutterViewManager.h"
 #include "QtWindowManager.h"
+#include "plugins/PluginLoader.h"
 
 class QGuiApplication;
 class QtWindow;
@@ -55,6 +56,7 @@ private:
     QFlutterTaskRunner m_taskRunner;
     FlutterRenderer m_renderer;
     FlutterViewManager m_viewManager;
+    PluginLoader m_pluginLoader;
     FlutterPlatformChannel m_platformChannel;
     FlutterEngineBaton m_baton;
 

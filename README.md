@@ -93,7 +93,10 @@ FlutterPlatformChannel     MethodChannel、EventChannel、消息编解码
 | `QtWindowManager` | 创建 / 显示 / 激活 / 销毁原生 `QtWindow`，提供缩放、最小尺寸、居中操作 |
 | `FlutterRenderer` | 管理共享 OpenGL 上下文与离屏表面，实现 `FlutterCompositor`：FBO backing store 创建/回收、`present_view` blit 与 `swapBuffers` |
 | `FlutterTaskRunner` | 用 Qt 事件循环驱动平台任务队列，并把 vsync baton 投递回 GUI 线程调用 `FlutterEngineOnVsync` |
-| `FlutterPlatformChannel` | 实现平台通道：StandardMethodCodec 精简编解码、消息分发与响应，当前注册 `qflutter/window` 方法通道（编解码/分发层可复用于 EventChannel） |
+| `FlutterPlatformChannel` | 平台通道通用调度层：解码 StandardMethodCodec 方法调用、按通道名路由到已加载插件、回发响应（不包含具体业务） |
+| `PluginLoader` | 插件加载器：创建并初始化内置插件、按 MethodChannel 名建立索引、卸载时统一释放 |
+| `WindowPlugin` | 插件类：实现 `qflutter/window` 通道（`getSize` / `setSize` / `setMinSize` / `center` / `createWindow` / `closeWindow`） |
+| `FlutterPlugin` / `FlutterMethodCodec` | 插件基类（`channel` / `initialize` / `handleMethodCall` / `shutdown`）与可复用的标准编解码工具 |
 
 模块通过 `FlutterEngineBaton`（传给 `FlutterEngineInitialize` 的 `user_data`）把引擎回调路由到对应模块。
 
@@ -109,7 +112,10 @@ The host is split into logical modules (separate `.h/.cpp` files in one executab
 | `QtWindowManager` | Creates / shows / activates / destroys native `QtWindow`s and provides resize, minimum-size and center operations |
 | `FlutterRenderer` | Owns the shared OpenGL contexts and offscreen surfaces and implements the `FlutterCompositor`: FBO backing store create/collect, `present_view` blit and `swapBuffers` |
 | `FlutterTaskRunner` | Drives the platform task queue from the Qt event loop and marshals vsync batons back to the GUI thread for `FlutterEngineOnVsync` |
-| `FlutterPlatformChannel` | Implements platform channels: minimal StandardMethodCodec encode/decode, message dispatch and replies; currently registers the `qflutter/window` MethodChannel (codec/dispatch layer is reusable for EventChannels) |
+| `FlutterPlatformChannel` | Generic platform channel dispatcher: decodes StandardMethodCodec calls, routes them by channel name to the loaded plugin and sends the reply (no feature logic) |
+| `PluginLoader` | Plugin loader: creates and initializes built-in plugins, indexes them by MethodChannel name and releases them on unload |
+| `WindowPlugin` | Plugin class implementing the `qflutter/window` channel (`getSize` / `setSize` / `setMinSize` / `center` / `createWindow` / `closeWindow`) |
+| `FlutterPlugin` / `FlutterMethodCodec` | Plugin base class (`channel` / `initialize` / `handleMethodCall` / `shutdown`) and reusable codec helpers |
 
 Engine callbacks are routed to the owning module through `FlutterEngineBaton` (the `user_data` passed to `FlutterEngineInitialize`).
 
@@ -157,8 +163,13 @@ QFlutter/
 │   ├── QtWindowManager.h            # 窗口创建、关闭、激活与几何操作 (window management)
 │   ├── FlutterRenderer.h            # OpenGL、Compositor、FBO (renderer & compositor)
 │   ├── FlutterTaskRunner.h          # Platform Thread、VSync、任务队列 (task runner)
-│   ├── FlutterPlatformChannel.h     # MethodChannel、消息编解码 (platform channel)
+│   ├── FlutterPlatformChannel.h     # 平台通道调度层 (channel dispatcher)
 │   ├── QtWindow.h                   # QWindow 子类：事件与指针输入 (window & input)
+│   ├── plugins/
+│   │   ├── FlutterPlugin.h          # 插件基类与宿主上下文 (plugin interface)
+│   │   ├── FlutterMethodCodec.h     # StandardMethodCodec 编解码 (method codec)
+│   │   ├── PluginLoader.h           # 插件加载器 (plugin loader)
+│   │   └── WindowPlugin.h           # qflutter/window 插件 (window plugin)
 │   └── log/
 │       └── log.h                    # 日志模块接口：logD/logI/logW/logE (logging API)
 ├── src/                             # 源码实现 (implementations)
@@ -171,6 +182,10 @@ QFlutter/
 │   ├── FlutterTaskRunner.cpp
 │   ├── FlutterPlatformChannel.cpp
 │   ├── QtWindow.cpp
+│   ├── plugins/
+│   │   ├── FlutterMethodCodec.cpp
+│   │   ├── PluginLoader.cpp
+│   │   └── WindowPlugin.cpp
 │   └── log/
 │       └── log.cpp                  # 日志模块实现 (logging implementation)
 ├── flutter_app/               # Flutter 示例工程 (demo Flutter app)
@@ -318,6 +333,7 @@ QFlutter/
 - JIT / AOT 双启动模式：`--mode auto|jit|aot`、`--app-so`，AOT 通过 `FlutterEngineCreateAOTData` / `aot_data` / `FlutterEngineCollectAOTData` 管理快照生命周期，CMake 自动同步 `flutter_aot/`（当前引擎 SDK 为 JIT 构建，实际运行 AOT 需替换为 AOT 版引擎）
 - 单引擎多窗口：`FlutterEngineAddView` / `FlutterEngineRemoveView` + OpenGL `FlutterCompositor`，支持创建/关闭副窗口、窗口间独立渲染与输入
 - 模块化架构：`QFlutterApplication` / `FlutterEngineManager` / `FlutterViewManager` / `QtWindowManager` / `FlutterRenderer` / `FlutterTaskRunner` / `FlutterPlatformChannel`
+- 插件化平台通道：`FlutterPlugin` 插件基类 + `PluginLoader` 加载器 + `WindowPlugin`（`qflutter/window`），新增通道只需实现插件类并在 `PluginLoader::loadBuiltins()` 注册
 - 日志模块 `include/log/log.h`：提供 `logD` / `logI` / `logW` / `logE` 函数（分别对应 `qDebug` / `qInfo` / `qWarning` / `qCritical`），统一输出 `[QFlutter][scope] ...`（scope：`app` / `engine` / `view` / `window` / `render` / `platform`），记录引擎生命周期、视图添加/移除、窗口事件与平台通道调用
 - 平台通道示例插件 `qflutter_window`：`getSize` / `setSize` / `setMinSize` / `center`（可指定 `viewId`）、`openWindow` / `closeWindow`
 

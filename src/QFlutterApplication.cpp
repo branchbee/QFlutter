@@ -91,9 +91,18 @@ QFlutterApplication::QFlutterApplication(QGuiApplication& qtApp, QObject* parent
       m_qtApp(qtApp),
       m_taskRunner(&m_engineManager, this),
       m_viewManager(&m_engineManager, &m_windowManager, this),
-      m_platformChannel(&m_engineManager, &m_viewManager, &m_windowManager) {
+      m_platformChannel(&m_engineManager, &m_pluginLoader) {
     QCoreApplication::setApplicationName(QStringLiteral("QFlutter"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+
+    // Load host plugins (each serves one MethodChannel) before the engine can
+    // dispatch Dart calls to them.
+    PluginContext pluginContext;
+    pluginContext.engine = &m_engineManager;
+    pluginContext.views = &m_viewManager;
+    pluginContext.windows = &m_windowManager;
+    m_pluginLoader.setContext(pluginContext);
+    m_pluginLoader.loadBuiltins();
 
     m_renderer.setViewManager(&m_viewManager);
     m_baton.renderer = &m_renderer;
@@ -322,6 +331,7 @@ void QFlutterApplication::stopModules() {
     m_engineManager.stop();
     m_viewManager.clearAll();
     m_renderer.shutdown();
+    m_pluginLoader.unloadAll();
 }
 
 void QFlutterApplication::maybeStartEngine() {
@@ -351,7 +361,7 @@ bool QFlutterApplication::startEngine() {
     // Vsync callback receives the FlutterEngineBaton* user_data passed to
     // FlutterEngineInitialize.
     args.vsync_callback = &QFlutterTaskRunner::vsyncCallback;
-    // Dart MethodChannel bridge (implements the "qflutter/window" plugin).
+    // Dart MethodChannel bridge: routes calls to loaded plugins (e.g. qflutter/window).
     args.platform_message_callback = &FlutterPlatformChannel::messageCallback;
     // Multi-view compositor: the engine renders each view into an offscreen FBO
     // and asks the renderer to present it.

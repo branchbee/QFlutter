@@ -122,6 +122,9 @@ add_executable(qflutter
   src/FlutterRenderer.cpp
   src/FlutterTaskRunner.cpp
   src/FlutterPlatformChannel.cpp
+  src/plugins/FlutterMethodCodec.cpp
+  src/plugins/PluginLoader.cpp
+  src/plugins/WindowPlugin.cpp
   src/QtWindow.cpp
   src/log/log.cpp
   include/QFlutterApplication.h
@@ -132,6 +135,10 @@ add_executable(qflutter
   include/FlutterTaskRunner.h
   include/FlutterPlatformChannel.h
   include/QtWindow.h
+  include/plugins/FlutterPlugin.h
+  include/plugins/FlutterMethodCodec.h
+  include/plugins/PluginLoader.h
+  include/plugins/WindowPlugin.h
   include/log/log.h
 )
 

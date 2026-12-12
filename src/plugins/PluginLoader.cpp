@@ -1,0 +1,76 @@
+#include "plugins/PluginLoader.h"
+
+#include "log/log.h"
+#include "plugins/WindowPlugin.h"
+
+#include <utility>
+
+using namespace QFlutterLog;
+
+PluginLoader::~PluginLoader() {
+    unloadAll();
+}
+
+void PluginLoader::setContext(const PluginContext& context) {
+    m_context = context;
+}
+
+int PluginLoader::loadBuiltins() {
+    int loaded = 0;
+    // Each built-in plugin is registered here; add new channels by appending
+    // another load(std::make_unique<...>()) call.
+    if (load(std::make_unique<WindowPlugin>())) ++loaded;
+
+    if (loaded > 0) {
+        logI(kPlatform) << "loaded" << loaded << "plugin(s):" << channels().join(QStringLiteral(", "));
+    } else {
+        logW(kPlatform) << "no built-in plugins loaded";
+    }
+    return loaded;
+}
+
+bool PluginLoader::load(std::unique_ptr<FlutterPlugin> plugin) {
+    if (!plugin) return false;
+
+    const QString channel = plugin->channel();
+    if (channel.isEmpty()) {
+        logW(kPlatform) << "plugin has an empty channel name; skipped";
+        return false;
+    }
+    if (pluginForChannel(channel)) {
+        logW(kPlatform) << "duplicate plugin channel" << channel << "; skipped";
+        return false;
+    }
+    if (!plugin->initialize(m_context)) {
+        logE(kPlatform) << "plugin" << channel << "failed to initialize; skipped";
+        plugin->shutdown();
+        return false;
+    }
+
+    logD(kPlatform) << "plugin loaded:" << channel;
+    m_plugins.push_back(std::move(plugin));
+    return true;
+}
+
+FlutterPlugin* PluginLoader::pluginForChannel(const QString& channel) const {
+    for (const auto& plugin : m_plugins) {
+        if (plugin->channel() == channel) return plugin.get();
+    }
+    return nullptr;
+}
+
+QStringList PluginLoader::channels() const {
+    QStringList names;
+    for (const auto& plugin : m_plugins) names.append(plugin->channel());
+    return names;
+}
+
+void PluginLoader::unloadAll() {
+    for (auto it = m_plugins.rbegin(); it != m_plugins.rend(); ++it) {
+        if (*it) {
+            logD(kPlatform) << "unloading plugin:" << (*it)->channel();
+            (*it)->shutdown();
+        }
+    }
+    m_plugins.clear();
+}
