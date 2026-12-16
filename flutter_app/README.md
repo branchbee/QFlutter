@@ -1,4 +1,4 @@
-# qflutter_demo
+# flutter_app
 
 A new Flutter project.
 
