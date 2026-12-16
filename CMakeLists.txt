@@ -51,6 +51,8 @@ add_executable(qflutter
   src/main.cpp
   src/QtWindow.cpp
   src/FlutterContext.cpp
+  src/log/log.h
+  src/log/log.cpp
 )
 
 set_target_properties(qflutter PROPERTIES OUTPUT_NAME "QFlutter")

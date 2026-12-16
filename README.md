@@ -66,6 +66,8 @@ QFlutter/
 ├── src/
 │   ├── main.cpp               # 应用入口与参数/资源路径探测 (entry & asset lookup)
 │   ├── QtWindow.h/.cpp        # QWindow 子类：事件与指针输入 (window & input)
+│   ├── log/
+│   │   └── log.h/.cpp         # 日志模块：logD/logI/logW/logE + 统一前缀 (logging)
 │   └── FlutterContext.h/.cpp  # 引擎上下文、多视图合成与 GL 上下文 (embedder context & compositor)
 ├── flutter_app/               # Flutter 示例工程 (demo Flutter app)
 ├── plugins/qflutter_window/   # 窗口大小控制插件 (window size plugin)
@@ -151,6 +153,7 @@ QFlutter/
 - 鼠标移动、悬停、按下、松开、滚轮事件
 - 自动复制与探测引擎库、ICU、Flutter 资源
 - 单引擎多窗口：`FlutterEngineAddView` / `FlutterEngineRemoveView` + OpenGL `FlutterCompositor`，支持创建/关闭副窗口、窗口间独立渲染与输入
+- 日志模块 `src/log/log.h`：提供 `logD` / `logI` / `logW` / `logE` 函数（分别对应 `qDebug` / `qInfo` / `qWarning` / `qCritical`），统一输出 `[QFlutter][scope] ...`（scope：`app` / `engine` / `view` / `window` / `render` / `platform`），记录引擎生命周期、视图添加/移除、窗口事件与平台通道调用
 - 平台通道示例插件 `qflutter_window`：`getSize` / `setSize` / `setMinSize` / `center`（可指定 `viewId`）、`openWindow` / `closeWindow`
 
 **未完成 (Not yet implemented)**

@@ -1,5 +1,6 @@
 #include "FlutterContext.h"
 #include "QtWindow.h"
+#include "log/log.h"
 
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
@@ -29,6 +30,8 @@
 #include <deque>
 #include <map>
 #include <memory>
+
+using namespace QFlutterLog;
 
 namespace {
 
@@ -327,6 +330,8 @@ public:
             windowViews.insert(window, kImplicitViewId);
             window->setViewId(kImplicitViewId);
             attachWindow(window, kImplicitViewId, /*implicit=*/true);
+            logD(kView) << "bound implicit view" << kImplicitViewId
+                                << "to main window";
         }
     }
 
@@ -478,7 +483,9 @@ public:
             if (fbo) gl->glDeleteFramebuffers(1, &fbo);
             if (texture) gl->glDeleteTextures(1, &texture);
             if (depthStencil) gl->glDeleteRenderbuffers(1, &depthStencil);
-            qWarning() << "Compositor backing store FBO incomplete:" << Qt::hex << status;
+            logW(kRender) << "compositor backing store FBO incomplete, size"
+                                 << width << "x" << height << "status" << Qt::hex
+                                 << status;
             return false;
         }
 
@@ -525,7 +532,10 @@ public:
         auto* self = static_cast<Impl*>(info->user_data);
         if (!self) return false;
         QOpenGLContext* ctx = QOpenGLContext::currentContext();
-        if (!ctx) return false;
+        if (!ctx) {
+            logW(kRender) << "present_view: no current OpenGL context";
+            return false;
+        }
         QOpenGLExtraFunctions* gl = ctx->extraFunctions();
 
         // Keep the lock while presenting so the window cannot be destroyed by
@@ -533,22 +543,36 @@ public:
         QMutexLocker locker(&self->viewsMutex);
         auto it = self->views.find(info->view_id);
         if (it == self->views.end() || !it->second || !it->second->window) {
+            logD(kRender) << "present_view: ignoring frame for unknown view"
+                                  << info->view_id;
             return true;  // frame for a view that is already gone
         }
         ViewEntry& entry = *it->second;
-        if (entry.removing) return true;
+        if (entry.removing) {
+            logD(kRender) << "present_view: ignoring frame for removing view"
+                                  << info->view_id;
+            return true;
+        }
         QtWindow* win = entry.window;
         if (!win->isVisible() || !win->isExposed()) return true;
 
-        if (!ctx->makeCurrent(win)) return false;
+        if (!ctx->makeCurrent(win)) {
+            logW(kRender) << "present_view: makeCurrent failed for view"
+                                 << info->view_id;
+            return false;
+        }
         gl = ctx->extraFunctions();
         if (!gl) {
+            logW(kRender) << "present_view: no OpenGL functions for view"
+                                 << info->view_id;
             if (self->renderSurface) ctx->makeCurrent(self->renderSurface);
             return false;
         }
 
         const QSize physical = physicalSurfaceSize(win);
         if (physical.isEmpty()) {
+            logD(kRender) << "present_view: empty surface for view"
+                                  << info->view_id;
             if (self->renderSurface) ctx->makeCurrent(self->renderSurface);
             return true;
         }
@@ -803,6 +827,7 @@ public:
         });
         if (!implicit) {
             connect(win, &QtWindow::windowClosing, owner, [this, viewId] {
+                logD(kView) << "window closing for view" << viewId;
                 requestRemoveView(viewId);
             });
         }
@@ -810,9 +835,12 @@ public:
 
     void onViewAdded(FlutterViewId viewId, bool added) {
         ViewPtr entry = findView(viewId);
-        if (!entry || !entry->window) return;
+        if (!entry || !entry->window) {
+            logW(kView) << "add callback for unknown view" << viewId;
+            return;
+        }
         if (!added) {
-            qWarning() << "FlutterEngineAddView failed for view" << viewId;
+            logW(kView) << "FlutterEngineAddView failed for view" << viewId;
             cleanupView(viewId);
             return;
         }
@@ -820,13 +848,19 @@ public:
             QMutexLocker locker(&viewsMutex);
             entry->added = true;
         }
+        logI(kView) << "view added" << viewId << "(window"
+                           << entry->window->width() << "x"
+                           << entry->window->height() << "logical)";
         sendMetrics(viewId, entry->window);
         sendFocus(viewId, entry->window);
     }
 
     void onViewRemoved(FlutterViewId viewId, bool removed) {
         if (!removed) {
-            qWarning() << "FlutterEngineRemoveView reported failure for view" << viewId;
+            logW(kView) << "FlutterEngineRemoveView reported failure for view"
+                               << viewId;
+        } else {
+            logI(kView) << "view removed" << viewId;
         }
         cleanupView(viewId);
     }
@@ -845,8 +879,11 @@ public:
         if (entry && entry->window && entry->window != window) {
             QtWindow* win = entry->window;
             entry->window = nullptr;
+            logI(kWindow) << "destroying secondary window for view" << viewId;
             win->hide();
             win->deleteLater();
+        } else if (entry) {
+            logD(kView) << "view state released" << viewId;
         }
     }
 
@@ -877,6 +914,12 @@ public:
                 }
             }
         }
+        if (!toDelete.empty()) {
+            logI(kView) << "clearing" << static_cast<int>(toDelete.size())
+                               << "secondary window(s) on shutdown";
+        } else {
+            logD(kView) << "no secondary windows to clear on shutdown";
+        }
         for (QtWindow* win : toDelete) {
             win->hide();
             win->deleteLater();
@@ -887,12 +930,15 @@ public:
                                QString* errorCode, QString* errorMessage) {
         FlutterEngine eng = engine.load(std::memory_order_acquire);
         if (!eng) {
+            logW(kView) << "cannot create view: engine is not running";
             if (errorCode) *errorCode = QStringLiteral("NO_ENGINE");
             if (errorMessage) *errorMessage = QStringLiteral("Flutter engine is not running.");
             return -1;
         }
         if (width <= 0 || height <= 0 || width > static_cast<int>(kMaxWindowDimension) ||
             height > static_cast<int>(kMaxWindowDimension)) {
+            logW(kView) << "cannot create view: invalid size" << width << "x"
+                               << height;
             if (errorCode) *errorCode = QStringLiteral("INVALID_ARGS");
             if (errorMessage) *errorMessage = QStringLiteral("Window size must be positive and finite.");
             return -1;
@@ -903,6 +949,8 @@ public:
         win->setViewId(viewId);
         win->setTitle(title.isEmpty() ? QStringLiteral("QFlutter Window") : title);
         win->resize(width, height);
+        logI(kView) << "creating view" << viewId << "window" << win->title()
+                           << width << "x" << height;
 
         auto entry = std::make_shared<ViewEntry>();
         entry->viewId = viewId;
@@ -926,6 +974,8 @@ public:
 
         const FlutterEngineResult result = FlutterEngineAddView(eng, &info);
         if (result != kSuccess) {
+            logW(kView) << "FlutterEngineAddView call failed for view" << viewId
+                               << "result" << static_cast<int>(result);
             delete req;
             cleanupView(viewId);
             if (errorCode) *errorCode = QStringLiteral("ADD_VIEW_FAILED");
@@ -935,26 +985,41 @@ public:
             }
             return -1;
         }
+        logD(kView) << "FlutterEngineAddView requested for view" << viewId;
         return viewId;
     }
 
     void requestRemoveView(FlutterViewId viewId) {
-        if (viewId == kImplicitViewId) return;
+        if (viewId == kImplicitViewId) {
+            logW(kView) << "ignoring remove request for implicit view"
+                               << kImplicitViewId;
+            return;
+        }
         FlutterEngine eng = engine.load(std::memory_order_acquire);
         if (!eng) {
+            logW(kView) << "engine not running; dropping view" << viewId
+                               << "without engine removal";
             cleanupView(viewId);
             return;
         }
         ViewPtr entry = findView(viewId);
-        if (!entry) return;
+        if (!entry) {
+            logD(kView) << "remove requested for unknown view" << viewId;
+            return;
+        }
         {
             QMutexLocker locker(&viewsMutex);
             auto it = views.find(viewId);
             if (it == views.end()) return;
-            if (it->second->removing) return;
+            if (it->second->removing) {
+                logD(kView) << "view removal already pending for view"
+                                    << viewId;
+                return;
+            }
             it->second->removing = true;
         }
 
+        logI(kView) << "requesting removal of view" << viewId;
         auto* req = new RemoveViewRequest{this, viewId};
         FlutterRemoveViewInfo info{};
         info.struct_size = sizeof(FlutterRemoveViewInfo);
@@ -963,6 +1028,8 @@ public:
         info.remove_view_callback = &Impl::removeViewCallback;
         const FlutterEngineResult result = FlutterEngineRemoveView(eng, &info);
         if (result != kSuccess) {
+            logW(kView) << "FlutterEngineRemoveView call failed for view"
+                               << viewId << "result" << static_cast<int>(result);
             delete req;
             cleanupView(viewId);
         }
@@ -1077,6 +1144,7 @@ public:
             // Unhandled system channels (flutter/platform, flutter/keyboard, ...)
             // are answered with an empty reply so Dart sees a missing plugin
             // rather than a malformed envelope.
+            logD(kPlatform) << "unhandled platform channel" << channel;
             sendEmptyPlatformResponse(message);
             return;
         }
@@ -1112,9 +1180,14 @@ public:
             return static_cast<FlutterViewId>(std::llround(id));
         };
 
+        logD(kPlatform) << "method call" << method << "viewId"
+                                << targetViewId();
+
         if (method == QLatin1String("getSize")) {
             QtWindow* win = windowForView(targetViewId());
             if (!win) {
+                logW(kPlatform) << "getSize: no window for view"
+                                       << targetViewId();
                 sendPlatformResponse(message, errorEnvelope(
                     QStringLiteral("NO_SUCH_WINDOW"),
                     QStringLiteral("The requested window does not exist.")));
@@ -1128,6 +1201,8 @@ public:
         if (method == QLatin1String("setSize")) {
             QtWindow* win = windowForView(targetViewId());
             if (!win) {
+                logW(kPlatform) << "setSize: no window for view"
+                                       << targetViewId();
                 sendPlatformResponse(message, errorEnvelope(
                     QStringLiteral("NO_SUCH_WINDOW"),
                     QStringLiteral("The requested window does not exist.")));
@@ -1138,11 +1213,15 @@ public:
             if (!std::isfinite(width) || !std::isfinite(height) || width <= 0.0 ||
                 height <= 0.0 || width > kMaxWindowDimension ||
                 height > kMaxWindowDimension) {
+                logW(kPlatform) << "setSize: invalid size" << width << "x"
+                                       << height;
                 sendPlatformResponse(message,
                                      errorEnvelope(QStringLiteral("INVALID_ARGS"),
                                                    QStringLiteral("Window size must be positive and finite.")));
                 return;
             }
+            logD(kPlatform) << "resizing view" << targetViewId() << "to"
+                                    << width << "x" << height;
             win->resize(static_cast<int>(qRound(width)),
                         static_cast<int>(qRound(height)));
             sendPlatformResponse(message,
@@ -1153,6 +1232,8 @@ public:
         if (method == QLatin1String("setMinSize")) {
             QtWindow* win = windowForView(targetViewId());
             if (!win) {
+                logW(kPlatform) << "setMinSize: no window for view"
+                                       << targetViewId();
                 sendPlatformResponse(message, errorEnvelope(
                     QStringLiteral("NO_SUCH_WINDOW"),
                     QStringLiteral("The requested window does not exist.")));
@@ -1163,11 +1244,15 @@ public:
             if (!std::isfinite(width) || !std::isfinite(height) || width < 0.0 ||
                 height < 0.0 || width > kMaxWindowDimension ||
                 height > kMaxWindowDimension) {
+                logW(kPlatform) << "setMinSize: invalid size" << width << "x"
+                                       << height;
                 sendPlatformResponse(message,
                                      errorEnvelope(QStringLiteral("INVALID_ARGS"),
                                                    QStringLiteral("Minimum size must be non-negative and finite.")));
                 return;
             }
+            logD(kPlatform) << "setting minimum size of view" << targetViewId()
+                                    << "to" << width << "x" << height;
             win->setMinimumSize(QSize(static_cast<int>(qRound(width)),
                                       static_cast<int>(qRound(height))));
             sendPlatformResponse(message, successEnvelopeVoid());
@@ -1177,6 +1262,8 @@ public:
         if (method == QLatin1String("center")) {
             QtWindow* win = windowForView(targetViewId());
             if (!win) {
+                logW(kPlatform) << "center: no window for view"
+                                       << targetViewId();
                 sendPlatformResponse(message, errorEnvelope(
                     QStringLiteral("NO_SUCH_WINDOW"),
                     QStringLiteral("The requested window does not exist.")));
@@ -1185,6 +1272,7 @@ public:
             QScreen* screen = win->screen();
             if (!screen) screen = QGuiApplication::primaryScreen();
             if (!screen) {
+                logW(kPlatform) << "center: no screen available";
                 sendPlatformResponse(message,
                                      errorEnvelope(QStringLiteral("NO_SCREEN"),
                                                    QStringLiteral("No screen is available.")));
@@ -1193,6 +1281,8 @@ public:
             const QRect area = screen->availableGeometry();
             const QPoint topLeft(area.center().x() - win->width() / 2,
                                  area.center().y() - win->height() / 2);
+            logD(kPlatform) << "centering view" << targetViewId() << "at"
+                                    << topLeft;
             win->setPosition(topLeft);
             sendPlatformResponse(message, successEnvelopeVoid());
             return;
@@ -1210,6 +1300,8 @@ public:
                 title = titleIt->second.string;
             }
             if (!std::isfinite(width) || !std::isfinite(height)) {
+                logW(kPlatform) << "createWindow: invalid size" << width << "x"
+                                       << height;
                 sendPlatformResponse(message, errorEnvelope(
                     QStringLiteral("INVALID_ARGS"),
                     QStringLiteral("Window size must be positive and finite.")));
@@ -1221,6 +1313,8 @@ public:
                 static_cast<int>(qRound(width)), static_cast<int>(qRound(height)),
                 title, &errorCode, &errorMessage);
             if (viewId < 0) {
+                logW(kPlatform) << "createWindow failed:" << errorCode
+                                       << errorMessage;
                 sendPlatformResponse(message, errorEnvelope(errorCode, errorMessage));
                 return;
             }
@@ -1230,6 +1324,7 @@ public:
 
         if (method == QLatin1String("closeWindow")) {
             if (!hasNumberArg(QStringLiteral("viewId"))) {
+                logW(kPlatform) << "closeWindow: missing numeric viewId";
                 sendPlatformResponse(message, errorEnvelope(
                     QStringLiteral("INVALID_ARGS"),
                     QStringLiteral("closeWindow requires a numeric viewId.")));
@@ -1237,12 +1332,14 @@ public:
             }
             const FlutterViewId viewId = targetViewId();
             if (viewId == kImplicitViewId) {
+                logW(kPlatform) << "closeWindow: refusing to close implicit view";
                 sendPlatformResponse(message, errorEnvelope(
                     QStringLiteral("CANNOT_CLOSE_IMPLICIT"),
                     QStringLiteral("The implicit view cannot be closed.")));
                 return;
             }
             if (!windowForView(viewId)) {
+                logW(kPlatform) << "closeWindow: no window for view" << viewId;
                 sendPlatformResponse(message, errorEnvelope(
                     QStringLiteral("NO_SUCH_WINDOW"),
                     QStringLiteral("The requested window does not exist.")));
@@ -1252,6 +1349,8 @@ public:
             sendPlatformResponse(message, successEnvelopeVoid());
             return;
         }
+
+        logW(kPlatform) << "unknown method" << method << "on qflutter/window";
 
         sendPlatformResponse(
             message,
@@ -1274,12 +1373,17 @@ FlutterContext::FlutterContext(QtWindow* window, QObject* parent)
 FlutterContext::~FlutterContext() { stop(); }
 
 bool FlutterContext::start(const QString& assetsDirectory, const QString& icuDataPath) {
-    if (d->engine.load(std::memory_order_acquire)) return true;
+    if (d->engine.load(std::memory_order_acquire)) {
+        logD(kEngine) << "start ignored: engine is already running";
+        return true;
+    }
     if (!d->window || !d->window->isExposed()) {
-        qWarning() << "QWindow must be exposed before starting Flutter.";
+        logW(kEngine) << "cannot start: QWindow must be exposed first";
         return false;
     }
 
+    logI(kEngine) << "starting engine";
+    logD(kEngine) << "assets:" << assetsDirectory << "icu:" << icuDataPath;
     d->shuttingDown.store(false, std::memory_order_release);
 
     // Create a root context on the GUI thread; render/resource threads create
@@ -1287,12 +1391,13 @@ bool FlutterContext::start(const QString& assetsDirectory, const QString& icuDat
     d->shareContext = new QOpenGLContext();
     d->shareContext->setFormat(d->window->requestedFormat());
     if (!d->shareContext->create() || !d->shareContext->makeCurrent(d->window)) {
-        qWarning() << "Failed to create Qt OpenGL share context.";
+        logW(kEngine) << "failed to create OpenGL share context";
         delete d->shareContext;
         d->shareContext = nullptr;
         return false;
     }
     d->shareContext->doneCurrent();
+    logD(kEngine) << "created shared OpenGL context";
 
     auto makeOffscreenSurface = [this]() -> QOffscreenSurface* {
         auto* surface = new QOffscreenSurface();
@@ -1307,20 +1412,21 @@ bool FlutterContext::start(const QString& assetsDirectory, const QString& icuDat
 
     d->resourceSurface = makeOffscreenSurface();
     if (!d->resourceSurface) {
-        qWarning() << "Failed to create offscreen surface for the resource context.";
+        logW(kEngine) << "failed to create offscreen surface for resource context";
         delete d->shareContext;
         d->shareContext = nullptr;
         return false;
     }
     d->renderSurface = makeOffscreenSurface();
     if (!d->renderSurface) {
-        qWarning() << "Failed to create offscreen surface for the render context.";
+        logW(kEngine) << "failed to create offscreen surface for render context";
         delete d->resourceSurface;
         d->resourceSurface = nullptr;
         delete d->shareContext;
         d->shareContext = nullptr;
         return false;
     }
+    logD(kEngine) << "offscreen surfaces ready (resource + render)";
 
     FlutterRendererConfig renderer{};
     renderer.type = kOpenGL;
@@ -1359,8 +1465,8 @@ bool FlutterContext::start(const QString& assetsDirectory, const QString& icuDat
     auto result = FlutterEngineInitialize(FLUTTER_ENGINE_VERSION, &renderer,
                                           &args, d.get(), &engine);
     if (result != kSuccess) {
-        qWarning() << "FlutterEngineInitialize failed:" << result
-                   << "(check --assets points to flutter_assets and --icu to icudtl.dat)";
+        logE(kEngine) << "FlutterEngineInitialize failed:" << static_cast<int>(result)
+                             << "(check --assets points to flutter_assets and --icu to icudtl.dat)";
         delete d->renderSurface;
         d->renderSurface = nullptr;
         delete d->resourceSurface;
@@ -1370,10 +1476,11 @@ bool FlutterContext::start(const QString& assetsDirectory, const QString& icuDat
         return false;
     }
     d->engine.store(engine, std::memory_order_release);
+    logD(kEngine) << "engine handle acquired, running FlutterEngineRunInitialized";
 
     result = FlutterEngineRunInitialized(engine);
     if (result != kSuccess) {
-        qWarning() << "FlutterEngineRunInitialized failed:" << result;
+        logE(kEngine) << "FlutterEngineRunInitialized failed:" << static_cast<int>(result);
         d->engine.store(nullptr, std::memory_order_release);
         FlutterEngineShutdown(engine);
         delete d->renderSurface;
@@ -1397,13 +1504,19 @@ bool FlutterContext::start(const QString& assetsDirectory, const QString& icuDat
         }
     }
     d->sendMetrics(kImplicitViewId, d->window);
+    logI(kEngine) << "engine started (implicit view" << kImplicitViewId
+                         << "ready)";
     return true;
 }
 
 void FlutterContext::stop() {
     if (!d) return;
     FlutterEngine eng = d->engine.exchange(nullptr, std::memory_order_acq_rel);
-    if (!eng) return;
+    if (!eng) {
+        logD(kEngine) << "stop ignored: engine is not running";
+        return;
+    }
+    logI(kEngine) << "stopping engine";
     d->shuttingDown.store(true, std::memory_order_release);
     {
         QMutexLocker locker(&d->taskMutex);
@@ -1411,6 +1524,7 @@ void FlutterContext::stop() {
     }
 
     FlutterEngineShutdown(eng);
+    logD(kEngine) << "FlutterEngineShutdown completed, releasing views and GL resources";
 
     d->clearViewsForStop();
     if (d->renderSurface) {
@@ -1427,6 +1541,7 @@ void FlutterContext::stop() {
         d->shareContext = nullptr;
     }
     d->shuttingDown.store(false, std::memory_order_release);
+    logI(kEngine) << "engine stopped";
 }
 
 bool FlutterContext::isRunning() const {

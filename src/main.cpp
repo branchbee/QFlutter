@@ -1,5 +1,6 @@
 #include "QtWindow.h"
 #include "FlutterContext.h"
+#include "log/log.h"
 
 #include <QGuiApplication>
 #include <QTimer>
@@ -7,6 +8,8 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFileInfo>
+
+using namespace QFlutterLog;
 
 namespace {
 
@@ -68,38 +71,47 @@ int main(int argc, char** argv) {
 
     if (assets.isEmpty() || !QFileInfo(assets).isDir() || icu.isEmpty() ||
         !QFileInfo(icu).isFile()) {
-        qCritical().noquote() << "Usage: QFlutter --assets <flutter_assets> --icu <icudtl.dat>";
-        qCritical().noquote() << "  assets (dir):" << assets;
-        qCritical().noquote() << "  icu (file):" << icu;
-        qCritical().noquote()
+        logE(kApp) << "Usage: QFlutter --assets <flutter_assets> --icu <icudtl.dat>";
+        logE(kApp) << "  assets (dir):" << assets;
+        logE(kApp) << "  icu (file):" << icu;
+        logE(kApp)
             << "Build the Dart bundle first: cd flutter_app && flutter pub get && flutter build bundle";
         return 2;
     }
-    qInfo().noquote() << "assets:" << assets;
-    qInfo().noquote() << "icu:" << icu;
+    logI(kApp) << "assets:" << assets;
+    logI(kApp) << "icu:" << icu;
 
     QtWindow window;
     window.show();
 
     auto* context = new FlutterContext(&window, &app);
     bool failed = false;
+    bool stopping = false;
     auto startEngine = [&] {
-        if (failed || context->isRunning() || !window.isExposed()) return;
+        if (stopping || failed || context->isRunning() || !window.isExposed()) return;
+        logI(kApp) << "main window exposed, starting Flutter engine";
         if (!context->start(assets, icu)) {
             failed = true;
-            qCritical() << "Unable to start Flutter Engine.";
+            logE(kApp) << "unable to start Flutter engine";
             QCoreApplication::exit(1);
         }
     };
     QObject::connect(&window, &QWindow::visibleChanged, &app, startEngine);
     QObject::connect(&window, &QtWindow::metricsChanged, &app, startEngine);
-    QObject::connect(&window, &QtWindow::windowClosing, &app, [context] { context->stop(); });
+    QObject::connect(&window, &QtWindow::windowClosing, &app, [context, &stopping] {
+        if (stopping) return;
+        stopping = true;
+        logI(kApp) << "main window closing, stopping engine";
+        context->stop();
+    });
     window.setVisible(true);
 
     // Some window systems expose the window after the first event-loop turn.
     QTimer::singleShot(0, &app, startEngine);
 
     const int rc = app.exec();
+    stopping = true;
+    logI(kApp) << QStringLiteral("event loop finished (exit code %1), releasing engine").arg(rc);
     context->stop();
     return rc;
 }

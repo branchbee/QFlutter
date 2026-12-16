@@ -1,4 +1,5 @@
 #include "QtWindow.h"
+#include "log/log.h"
 #include <QSurfaceFormat>
 #include <QScreen>
 #include <QCursor>
@@ -7,6 +8,8 @@
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #endif
+
+using namespace QFlutterLog;
 
 namespace {
 
@@ -52,6 +55,7 @@ QtWindow::QtWindow(QWindow* parent) : QWindow(parent) {
         }
         emit metricsChanged();
     });
+    logD(kWindow) << "created native window (OpenGL 3.2 core)" << title();
 }
 
 bool QtWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
@@ -60,6 +64,7 @@ bool QtWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* 
         auto* msg = static_cast<MSG*>(message);
         if (msg && msg->message == WM_CLOSE) {
             // Shut the engine down while the native window still exists.
+            logD(kWindow) << "WM_CLOSE received for window" << title();
             emit windowClosing();
         }
     }
@@ -81,6 +86,7 @@ bool QtWindow::event(QEvent* e) {
     if (e->type() == QEvent::Close) {
         // Let the host shut the engine down while the window surface is still
         // valid and exposed, so the renderer can release its GL resources.
+        logD(kWindow) << "close event for window" << title();
         emit windowClosing();
     } else if (e->type() == QEvent::Enter) {
         m_lastMousePosition = mapFromGlobal(QCursor::pos());
