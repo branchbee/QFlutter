@@ -26,13 +26,17 @@ public:
     QFlutterApplication(const QFlutterApplication&) = delete;
     QFlutterApplication& operator=(const QFlutterApplication&) = delete;
 
-    /// Parses command line options, resolves the Flutter asset / ICU paths and
-    /// creates the main window. Returns false when configuration is invalid.
+    /// Parses command line options, resolves the Flutter asset / ICU / AOT
+    /// snapshot paths and creates the main window. Returns false when
+    /// configuration is invalid.
     bool initialize();
     /// Runs the Qt event loop and stops the engine when it exits.
     int exec();
     /// Stops the engine and releases modules/resources. Idempotent.
     void shutdown();
+
+    /// Dart execution mode selected from --mode / resource auto-detection.
+    enum class LaunchMode { Auto, Jit, Aot };
 
 private:
     bool resolveConfiguration();
@@ -42,6 +46,7 @@ private:
 
     QGuiApplication& m_qtApp;
     QString m_assetsDirectory;
+    QString m_appSoPath;  // Non-empty only in AOT mode.
     QString m_icuPath;
 
     // Logical modules (declaration order = construction / destruction order).

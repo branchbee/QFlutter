@@ -2,6 +2,8 @@
 
 #include <atomic>
 
+#include <QString>
+
 #include <embedder.h>
 
 class FlutterRenderer;
@@ -29,9 +31,13 @@ public:
 
     /// Two-phase startup (FlutterEngineInitialize + FlutterEngineRunInitialized).
     /// |userData| is the baton handed to engine callbacks (FlutterEngineBaton*).
+    /// When |aotLibraryPath| is non-empty the Dart code is loaded from that
+    /// AOT snapshot (app.so) via FlutterEngineCreateAOTData() instead of the
+    /// JIT kernel blob inside the assets directory.
     bool start(const FlutterRendererConfig& renderer,
                const FlutterProjectArgs& projectArgs,
-               void* userData);
+               void* userData,
+               const QString& aotLibraryPath = {});
 
     /// Shuts the engine down and releases the handle. Idempotent.
     void stop();
@@ -48,6 +54,10 @@ public:
                                      const uint8_t* data, size_t length) const;
 
 private:
+    void releaseAotData();
+
     std::atomic<FlutterEngine> m_engine{nullptr};
     std::atomic<bool> m_shuttingDown{false};
+    // Owned AOT snapshot handle (only set in AOT mode), released on stop.
+    FlutterEngineAOTData m_aotData = nullptr;
 };

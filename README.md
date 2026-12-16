@@ -16,7 +16,8 @@
 - Flutter Engine 通过 Embedder API（OpenGL 后端）渲染到同一个窗口表面；
 - Flutter 视图尺寸与原生客户区实时同步，窗口缩放/最大化时画面始终铺满窗口；
 - 单个 Flutter Engine 通过 `FlutterEngineAddView` / `FlutterEngineRemoveView` 与 `FlutterCompositor` 驱动多个原生窗口，每个窗口拥有独立的 `FlutterView`、事件与 DPI；
-- 构建时自动把引擎库、ICU 数据和 `flutter_assets` 复制到可执行文件旁边，启动时自动查找。
+- 构建时自动把引擎库、ICU 数据和 `flutter_assets` 复制到可执行文件旁边，启动时自动查找；
+- 支持两种 Dart 运行模式：JIT（`kernel_blob.bin`）与 AOT（`app.so` 预编译快照），通过 `--mode auto|jit|aot` 选择。
 
 **English**
 
@@ -24,7 +25,8 @@
 - Flutter Engine renders into the same window surface via the Embedder API (OpenGL backend);
 - Flutter's view metrics stay in sync with the native client area, so the frame always fills the window on resize/maximize;
 - One Flutter Engine drives multiple native windows via `FlutterEngineAddView` / `FlutterEngineRemoveView` and a `FlutterCompositor`; every window has its own `FlutterView`, input events and DPI;
-- Engine library, ICU data and `flutter_assets` are copied beside the executable at build time and auto-detected at startup.
+- Engine library, ICU data and `flutter_assets` are copied beside the executable at build time and auto-detected at startup;
+- Two Dart launch modes: JIT (`kernel_blob.bin`) and AOT (precompiled `app.so` snapshot), selected with `--mode auto|jit|aot`.
 
 ## 架构 / Architecture
 
@@ -49,8 +51,8 @@ FlutterPlatformChannel     MethodChannel、EventChannel、消息编解码
 
 | 模块 | 职责 |
 |---|---|
-| `QFlutterApplication` | 应用入口与组装根：解析 `--assets` / `--icu` 配置、创建主窗口、在窗口 expose 后启动引擎、关闭时停止并释放资源 |
-| `FlutterEngineManager` | 持有 `FlutterEngine` 句柄，负责两阶段启动与关闭，并统一提供发送窗口指标、焦点、指针事件和平台消息响应的接口 |
+| `QFlutterApplication` | 应用入口与组装根：解析 `--assets` / `--mode` / `--app-so` / `--icu` 配置、自动识别 JIT/AOT 资源、创建主窗口、在窗口 expose 后启动引擎、关闭时停止并释放资源 |
+| `FlutterEngineManager` | 持有 `FlutterEngine` 句柄与 AOT 数据句柄，负责两阶段启动与关闭（AOT 模式下创建/释放 `FlutterEngineAOTData`），并统一提供发送窗口指标、焦点、指针事件和平台消息响应的接口 |
 | `FlutterViewManager` | 维护视图表（`viewId -> QtWindow`）、分配 `viewId`、调用 `FlutterEngineAddView` / `FlutterEngineRemoveView`，按视图派发事件 |
 | `QtWindowManager` | 创建 / 显示 / 激活 / 销毁原生 `QtWindow`，提供缩放、最小尺寸、居中操作 |
 | `FlutterRenderer` | 管理共享 OpenGL 上下文与离屏表面，实现 `FlutterCompositor`：FBO backing store 创建/回收、`present_view` blit 与 `swapBuffers` |
@@ -65,8 +67,8 @@ The host is split into logical modules (separate `.h/.cpp` files in one executab
 
 | Module | Responsibility |
 |---|---|
-| `QFlutterApplication` | Entry point and composition root: parses `--assets` / `--icu`, creates the main window, starts the engine once exposed, stops and releases resources on exit |
-| `FlutterEngineManager` | Owns the `FlutterEngine` handle, performs two-phase start/stop, and is the single entry point for metrics, focus, pointer events and platform message responses |
+| `QFlutterApplication` | Entry point and composition root: parses `--assets` / `--mode` / `--app-so` / `--icu`, auto-detects JIT/AOT resources, creates the main window, starts the engine once exposed, stops and releases resources on exit |
+| `FlutterEngineManager` | Owns the `FlutterEngine` handle and the AOT data handle, performs two-phase start/stop (creates/releases `FlutterEngineAOTData` in AOT mode), and is the single entry point for metrics, focus, pointer events and platform message responses |
 | `FlutterViewManager` | Keeps the view table (`viewId -> QtWindow`), allocates view ids, calls `FlutterEngineAddView` / `FlutterEngineRemoveView` and routes per-view events |
 | `QtWindowManager` | Creates / shows / activates / destroys native `QtWindow`s and provides resize, minimum-size and center operations |
 | `FlutterRenderer` | Owns the shared OpenGL contexts and offscreen surfaces and implements the `FlutterCompositor`: FBO backing store create/collect, `present_view` blit and `swapBuffers` |
@@ -137,7 +139,7 @@ QFlutter/
 │       └── log.cpp                  # 日志模块实现 (logging implementation)
 ├── flutter_app/               # Flutter 示例工程 (demo Flutter app)
 ├── plugins/qflutter_window/   # 窗口大小控制插件 (window size plugin)
-├── flutter_embedder_sdk/      # embedder.h / flutter_engine.dll / icudtl.dat
+├── flutter_embedder_sdk/      # include/embedder.h + lib/windows-x64/debug/{flutter_engine.dll, icudtl.dat}
 ├── docs/
 │   ├── screenshot.png              # 主窗口运行截图 (main window screenshot)
 │   └── screenshot_multi_window.png # 多窗口运行截图 (multi-window screenshot)
@@ -150,7 +152,7 @@ QFlutter/
 - Qt 6.5+（Core、Gui、OpenGL 模块）
 - C++17 编译器（Windows 下使用 MinGW 64-bit）
 - Flutter SDK（用于构建 Dart bundle）
-- `flutter_embedder_sdk/` 中与引擎版本匹配的 `embedder.h`、引擎库和 `icudtl.dat`
+- `flutter_embedder_sdk/` 中与引擎版本匹配的 `include/embedder.h`、`lib/windows-x64/debug/flutter_engine.dll` 和 `lib/windows-x64/debug/icudtl.dat`（CMake 默认优先查找 `lib/<平台>/<debug|release|profile>/`，找不到时回退到旧的 `lib/` 平铺路径）
 
 ## 构建与运行 / Build & Run
 
@@ -181,6 +183,34 @@ QFlutter/
    ./build/QFlutter.exe --assets "<path>/flutter_assets" --icu "<path>/icudtl.dat"
    ```
 
+4. AOT 模式（可选，预编译 release 快照）：
+
+   ```bash
+   # 生成 build/aot_bundle/windows/app.so 与 build/aot_bundle/flutter_assets
+   cd flutter_app
+   flutter assemble --output=build/aot_bundle \
+     -dTargetPlatform=windows-x64 -dBuildMode=release \
+     -dTargetFile=lib/main.dart release_bundle_windows-x64_assets
+
+   # 回到工程根目录重新构建：CMake 会自动把 AOT 包同步到运行目录的 flutter_aot/
+   cmake --build build
+
+   # 以 AOT 模式启动
+   ./build/Desktop_Qt_6_12_1_MinGW_64_bit_Debug/QFlutter.exe --mode aot
+   ```
+
+   - `--mode auto`（默认）：优先使用带 `kernel_blob.bin` 的 JIT 资源，否则在找到 `app.so` 时使用 AOT；
+   - `--mode jit` / `--mode aot`：强制指定模式，`--app-so <path>` 可显式指定快照并隐含 AOT；
+   - AOT 资源查找顺序：`--assets` / `--app-so` → 可执行文件旁的 `flutter_aot/` → `flutter_app/build/aot_bundle/`。
+
+   > **引擎要求**：`FlutterEngineCreateAOTData` 只能在启用 AOT 的 **release / profile** 引擎构建中调用。
+   > 仓库当前自带的 `flutter_embedder_sdk/lib/windows-x64/debug/flutter_engine.dll` 是 debug/JIT 引擎，运行 `--mode aot`
+   > 会返回 `kInvalidArguments`（日志提示 `AOT data can only be created in AOT mode`）。要实际运行 AOT，
+   > 请将 `flutter_embedder_sdk/lib/windows-x64/debug/flutter_engine.dll`（或 CMake 的 `-DFLUTTER_ENGINE_LIBRARY=<path>`）
+   > 换成与 Flutter 3.50.3 引擎版本匹配、导出 C Embedder API 的 AOT 版引擎。AOT 模式实现上通过
+   > `FlutterEngineCreateAOTData(kFlutterEngineAOTDataSourceTypeElfPath)` + `FlutterProjectArgs::aot_data`
+   > 启动，设置 `shutdown_dart_vm_when_done = true`，停止引擎后调用 `FlutterEngineCollectAOTData` 释放。
+
 **English**
 
 1. Build the Flutter asset bundle:
@@ -208,6 +238,34 @@ QFlutter/
    ./build/QFlutter.exe --assets "<path>/flutter_assets" --icu "<path>/icudtl.dat"
    ```
 
+4. AOT mode (optional, precompiled release snapshot):
+
+   ```bash
+   # Produces build/aot_bundle/windows/app.so and build/aot_bundle/flutter_assets
+   cd flutter_app
+   flutter assemble --output=build/aot_bundle \
+     -dTargetPlatform=windows-x64 -dBuildMode=release \
+     -dTargetFile=lib/main.dart release_bundle_windows-x64_assets
+
+   # Rebuild from the project root: CMake syncs the AOT bundle into <runtime>/flutter_aot/
+   cmake --build build
+
+   # Launch in AOT mode
+   ./build/Desktop_Qt_6_12_1_MinGW_64_bit_Debug/QFlutter.exe --mode aot
+   ```
+
+   - `--mode auto` (default): prefers JIT assets containing `kernel_blob.bin`, otherwise uses AOT when `app.so` is available;
+   - `--mode jit` / `--mode aot`: force a mode; `--app-so <path>` selects the snapshot explicitly and implies AOT;
+   - AOT lookup order: `--assets` / `--app-so` → `flutter_aot/` beside the executable → `flutter_app/build/aot_bundle/`.
+
+   > **Engine requirement**: `FlutterEngineCreateAOTData` only succeeds with an AOT-enabled **release / profile**
+   > engine build. The bundled `flutter_embedder_sdk/lib/windows-x64/debug/flutter_engine.dll` is a debug/JIT engine; running
+   > `--mode aot` with it returns `kInvalidArguments` (`AOT data can only be created in AOT mode`). To run AOT,
+   > replace it (or pass `-DFLUTTER_ENGINE_LIBRARY=<path>` to CMake) with an AOT-enabled C-embedder engine matching
+   > the Flutter 3.50.3 engine revision. The host creates the snapshot with
+   > `FlutterEngineCreateAOTData(kFlutterEngineAOTDataSourceTypeElfPath)`, passes `FlutterProjectArgs::aot_data`
+   > with `shutdown_dart_vm_when_done = true`, and calls `FlutterEngineCollectAOTData` after engine shutdown.
+
 > Windows 上可执行 `cmake --build build --target deploy` 调用 `windeployqt`，把 Qt 运行库复制到程序旁边，便于脱离 Qt Creator 直接运行。
 
 ## 当前状态 / Status
@@ -218,6 +276,7 @@ QFlutter/
 - Flutter 视图铺满窗口，支持 DPI 变化
 - 鼠标移动、悬停、按下、松开、滚轮事件
 - 自动复制与探测引擎库、ICU、Flutter 资源
+- JIT / AOT 双启动模式：`--mode auto|jit|aot`、`--app-so`，AOT 通过 `FlutterEngineCreateAOTData` / `aot_data` / `FlutterEngineCollectAOTData` 管理快照生命周期，CMake 自动同步 `flutter_aot/`（当前引擎 SDK 为 JIT 构建，实际运行 AOT 需替换为 AOT 版引擎）
 - 单引擎多窗口：`FlutterEngineAddView` / `FlutterEngineRemoveView` + OpenGL `FlutterCompositor`，支持创建/关闭副窗口、窗口间独立渲染与输入
 - 模块化架构：`QFlutterApplication` / `FlutterEngineManager` / `FlutterViewManager` / `QtWindowManager` / `FlutterRenderer` / `FlutterTaskRunner` / `FlutterPlatformChannel`
 - 日志模块 `include/log/log.h`：提供 `logD` / `logI` / `logW` / `logE` 函数（分别对应 `qDebug` / `qInfo` / `qWarning` / `qCritical`），统一输出 `[QFlutter][scope] ...`（scope：`app` / `engine` / `view` / `window` / `render` / `platform`），记录引擎生命周期、视图添加/移除、窗口事件与平台通道调用
