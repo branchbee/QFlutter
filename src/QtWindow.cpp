@@ -1,0 +1,144 @@
+#include "QtWindow.h"
+#include <QSurfaceFormat>
+#include <QScreen>
+#include <QCursor>
+#include <QEvent>
+#include <chrono>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
+
+namespace {
+
+// Mirrors FlutterPointerPhase in embedder.h.
+constexpr int kPointerUp = 1;
+constexpr int kPointerDown = 2;
+constexpr int kPointerMove = 3;
+constexpr int kPointerAdd = 4;
+constexpr int kPointerRemove = 5;
+constexpr int kPointerHover = 6;
+
+// Flutter's desktop scroll convention: one wheel notch scrolls ~53 logical pixels.
+constexpr double kScrollPixelsPerNotch = 53.0;
+
+unsigned long long nowMicros() {
+    using namespace std::chrono;
+    return static_cast<unsigned long long>(
+        duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
+}
+
+}  // namespace
+
+QtWindow::QtWindow(QWindow* parent) : QWindow(parent) {
+    setSurfaceType(QSurface::OpenGLSurface);
+    QSurfaceFormat fmt;
+    fmt.setRenderableType(QSurfaceFormat::OpenGL);
+    fmt.setVersion(3, 2);
+    fmt.setProfile(QSurfaceFormat::CoreProfile);
+    fmt.setDepthBufferSize(0);
+    fmt.setStencilBufferSize(8);
+    fmt.setSamples(0);
+    setFormat(fmt);
+    setTitle(QStringLiteral("QFlutter 0.1"));
+    resize(1100, 720);
+    setFlags(Qt::Window);
+
+    connect(this, &QWindow::screenChanged, this, [this](QScreen* screen) {
+        if (screen) {
+            connect(screen, &QScreen::logicalDotsPerInchChanged, this,
+                    &QtWindow::metricsChanged, Qt::UniqueConnection);
+            connect(screen, &QScreen::geometryChanged, this,
+                    &QtWindow::metricsChanged, Qt::UniqueConnection);
+        }
+        emit metricsChanged();
+    });
+}
+
+bool QtWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
+#ifdef Q_OS_WIN
+    if (eventType == "windows_generic_MSG" || eventType == "windows_dispatcher_MSG") {
+        auto* msg = static_cast<MSG*>(message);
+        if (msg && msg->message == WM_CLOSE) {
+            // Shut the engine down while the native window still exists.
+            emit windowClosing();
+        }
+    }
+#endif
+    return QWindow::nativeEvent(eventType, message, result);
+}
+
+void QtWindow::exposeEvent(QExposeEvent* e) {
+    QWindow::exposeEvent(e);
+    emit metricsChanged();
+}
+
+void QtWindow::resizeEvent(QResizeEvent* e) {
+    QWindow::resizeEvent(e);
+    emit metricsChanged();
+}
+
+bool QtWindow::event(QEvent* e) {
+    if (e->type() == QEvent::Close) {
+        // Let the host shut the engine down while the window surface is still
+        // valid and exposed, so the renderer can release its GL resources.
+        emit windowClosing();
+    } else if (e->type() == QEvent::Enter) {
+        m_lastMousePosition = mapFromGlobal(QCursor::pos());
+        emit pointerEvent(m_lastMousePosition.x(), m_lastMousePosition.y(),
+                          kPointerAdd, 0, 0.0, 0.0);
+    } else if (e->type() == QEvent::Leave) {
+        emit pointerEvent(m_lastMousePosition.x(), m_lastMousePosition.y(),
+                          kPointerRemove, 0, 0.0, 0.0);
+    } else if (e->type() == QEvent::Show || e->type() == QEvent::WinIdChange ||
+               e->type() == QEvent::WindowStateChange) {
+        // Surface size or exposure may have changed; keep Flutter's view in sync
+        // so its frame always covers the whole window.
+        emit metricsChanged();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    } else if (e->type() == QEvent::DevicePixelRatioChange) {
+        emit metricsChanged();
+#endif
+    }
+    return QWindow::event(e);
+}
+
+void QtWindow::mouseMoveEvent(QMouseEvent* e) {
+    m_lastMousePosition = e->position();
+    const int buttons = static_cast<int>(e->buttons());
+    emit pointerEvent(m_lastMousePosition.x(), m_lastMousePosition.y(),
+                      buttons ? kPointerMove : kPointerHover, buttons, 0.0, 0.0);
+}
+
+void QtWindow::mousePressEvent(QMouseEvent* e) {
+    m_lastMousePosition = e->position();
+    const int buttons = static_cast<int>(e->buttons());
+    const int otherButtons = buttons & ~static_cast<int>(e->button());
+    // Per the embedder contract, pressing another button while one is already
+    // held is reported as a move, not as a new down event.
+    emit pointerEvent(m_lastMousePosition.x(), m_lastMousePosition.y(),
+                      otherButtons ? kPointerMove : kPointerDown, buttons, 0.0, 0.0);
+}
+
+void QtWindow::mouseReleaseEvent(QMouseEvent* e) {
+    m_lastMousePosition = e->position();
+    const int buttons = static_cast<int>(e->buttons());
+    emit pointerEvent(m_lastMousePosition.x(), m_lastMousePosition.y(),
+                      buttons ? kPointerMove : kPointerUp, buttons, 0.0, 0.0);
+}
+
+void QtWindow::wheelEvent(QWheelEvent* e) {
+    const QPointF pos = e->position();
+    m_lastMousePosition = pos;
+    const int buttons = static_cast<int>(e->buttons());
+    const double scrollX = -static_cast<double>(e->angleDelta().x()) / 120.0 * kScrollPixelsPerNotch;
+    const double scrollY = -static_cast<double>(e->angleDelta().y()) / 120.0 * kScrollPixelsPerNotch;
+    emit pointerEvent(pos.x(), pos.y(), kPointerMove, buttons, scrollX, scrollY);
+}
+
+void QtWindow::keyPressEvent(QKeyEvent* e) {
+    emit keyInput(1, static_cast<unsigned int>(e->key()), nowMicros());
+}
+
+void QtWindow::keyReleaseEvent(QKeyEvent* e) {
+    emit keyInput(2, static_cast<unsigned int>(e->key()), nowMicros());
+}
