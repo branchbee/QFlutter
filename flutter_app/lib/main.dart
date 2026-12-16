@@ -2,53 +2,116 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qflutter_window/qflutter_window.dart';
 
 void main() {
-  runApp(const MyApp());
+  runWidget(const MultiViewApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+/// Root widget shared by all Flutter views of the engine.
+///
+/// Listens for view additions/removals (delivered as metrics changes) and
+/// builds one [View] (and therefore one independent widget tree/window UI) per
+/// Flutter view exposed by `FlutterEngineAddView`.
+class MultiViewApp extends StatefulWidget {
+  const MultiViewApp({super.key});
 
-  // This widget is the root of your application.
+  @override
+  State<MultiViewApp> createState() => _MultiViewAppState();
+}
+
+class _MultiViewAppState extends State<MultiViewApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() {
+    // View metrics changes (including views being added or removed) are
+    // reported through onMetricsChanged. Rebuild the ViewCollection so newly
+    // added views get their own View, and removed views are disposed.
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
+    final views = WidgetsBinding.instance.platformDispatcher.views.toList()
+      ..sort((a, b) => a.viewId.compareTo(b.viewId));
+    return ViewCollection(
+      views: <Widget>[
+        for (final view in views)
+          View(
+            key: ValueKey<int>(view.viewId),
+            view: view,
+            child: FlutterDemoWindow(viewId: view.viewId),
+          ),
+      ],
+    );
+  }
+}
+
+/// One app instance rendered into a single Flutter view.
+///
+/// The main (implicit) view keeps the purple theme and plain centered layout.
+/// Secondary views get an orange theme, a solid-color app bar, a colored
+/// "secondary window" banner and a bordered card so they are easy to tell
+/// apart from the main window at a glance.
+class FlutterDemoWindow extends StatelessWidget {
+  const FlutterDemoWindow({super.key, required this.viewId});
+
+  final int viewId;
+
+  bool get _isImplicitView =>
+      WidgetsBinding.instance.platformDispatcher.implicitView?.viewId == viewId;
+
+  @override
+  Widget build(BuildContext context) {
+    final isMain = _isImplicitView;
+    final scheme = ColorScheme.fromSeed(
+      seedColor: isMain ? Colors.deepPurple : Colors.deepOrange,
+    );
     return MaterialApp(
-      title: 'Flutter Demo',
+      title: isMain ? 'QFlutter Demo' : 'QFlutter Secondary Window',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
+        colorScheme: scheme,
+        appBarTheme: AppBarTheme(
+          backgroundColor: isMain ? scheme.inversePrimary : scheme.primary,
+          foregroundColor: isMain ? scheme.onSurface : scheme.onPrimary,
+        ),
+        scaffoldBackgroundColor: isMain
+            ? scheme.surface
+            : Color.alphaBlend(
+                scheme.primary.withValues(alpha: 0.10),
+                scheme.surface,
+              ),
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      home: MyHomePage(
+        title: isMain ? 'QFlutter 主窗口' : 'QFlutter 副窗口',
+        viewId: viewId,
+        isSecondary: !isMain,
+      ),
     );
   }
 }
 
 class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
+  const MyHomePage({
+    super.key,
+    required this.title,
+    required this.viewId,
+    required this.isSecondary,
+  });
 
   final String title;
+  final int viewId;
+  final bool isSecondary;
 
   @override
   State<MyHomePage> createState() => _MyHomePageState();
@@ -58,6 +121,12 @@ class _MyHomePageState extends State<MyHomePage> {
   int _counter = 0;
   Size? _windowSize;
 
+  int get _viewId => widget.viewId;
+
+  bool get _isImplicitView =>
+      WidgetsBinding.instance.platformDispatcher.implicitView?.viewId ==
+      widget.viewId;
+
   @override
   void initState() {
     super.initState();
@@ -66,7 +135,7 @@ class _MyHomePageState extends State<MyHomePage> {
 
   Future<void> _refreshWindowSize() async {
     try {
-      final size = await QFlutterWindow.getSize();
+      final size = await QFlutterWindow.getSize(viewId: _viewId);
       if (!mounted) return;
       setState(() => _windowSize = size);
     } on QFlutterWindowException {
@@ -76,103 +145,198 @@ class _MyHomePageState extends State<MyHomePage> {
 
   Future<void> _resizeWindow(double width, double height) async {
     try {
-      final applied = await QFlutterWindow.setSize(width, height);
+      final applied = await QFlutterWindow.setSize(
+        width,
+        height,
+        viewId: _viewId,
+      );
       if (!mounted) return;
       setState(() => _windowSize = applied);
     } on QFlutterWindowException catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString())),
-      );
+      _showError(error);
     }
+  }
+
+  Future<void> _openWindow() async {
+    try {
+      await QFlutterWindow.openWindow(
+        width: 800,
+        height: 600,
+        title: 'QFlutter Window',
+      );
+    } on QFlutterWindowException catch (error) {
+      _showError(error);
+    }
+  }
+
+  Future<void> _closeWindow() async {
+    try {
+      await QFlutterWindow.closeWindow(_viewId);
+    } on QFlutterWindowException catch (error) {
+      _showError(error);
+    }
+  }
+
+  void _showError(QFlutterWindowException error) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(error.toString())));
   }
 
   void _incrementCounter() {
     setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
       _counter++;
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
+    final isImplicit = _isImplicitView;
+    final scheme = Theme.of(context).colorScheme;
+
+    final controls = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Chip(
+          avatar: Icon(
+            isImplicit ? Icons.home_outlined : Icons.open_in_new,
+            size: 18,
+          ),
+          label: Text(
+            isImplicit
+                ? 'View ID: $_viewId (main / implicit)'
+                : 'View ID: $_viewId (secondary)',
+          ),
+          backgroundColor: isImplicit ? null : scheme.primaryContainer,
+          side: isImplicit ? null : BorderSide(color: scheme.primary),
+        ),
+        const SizedBox(height: 16),
+        const Text('You have pushed the button this many times:'),
+        Text(
+          '$_counter',
+          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+            color: widget.isSecondary ? scheme.primary : null,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          _windowSize == null
+              ? 'Window plugin ready'
+              : 'Window size: ${_windowSize!.width.round()} × ${_windowSize!.height.round()}',
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            FilledButton.icon(
+              onPressed: _openWindow,
+              icon: const Icon(Icons.add_to_queue),
+              label: const Text('New Window'),
+            ),
+            FilledButton.tonal(
+              onPressed: () => _resizeWindow(900, 600),
+              child: const Text('900 × 600'),
+            ),
+            FilledButton.tonal(
+              onPressed: () => _resizeWindow(1280, 800),
+              child: const Text('1280 × 800'),
+            ),
+            OutlinedButton(
+              onPressed: () => QFlutterWindow.center(viewId: _viewId),
+              child: const Text('居中 Center'),
+            ),
+            if (!isImplicit)
+              OutlinedButton.icon(
+                onPressed: _closeWindow,
+                icon: const Icon(Icons.close),
+                label: const Text('Close Window'),
+              ),
+          ],
+        ),
+      ],
+    );
+
+    final body = widget.isSecondary
+        ? Column(
+            children: [
+              Container(
+                width: double.infinity,
+                color: scheme.primary,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.layers_outlined,
+                      color: scheme.onPrimary,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'SECONDARY WINDOW · 子窗口视图 · View ID $_viewId',
+                        style: TextStyle(
+                          color: scheme.onPrimary,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: Card(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(color: scheme.primary, width: 2),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: controls,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          )
+        : Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: controls,
+            ),
+          );
+
     return Scaffold(
       appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
+            Icon(
+              widget.isSecondary ? Icons.open_in_new : Icons.home_outlined,
+              size: 20,
             ),
-            const SizedBox(height: 24),
-            Text(
-              _windowSize == null
-                  ? 'Window plugin ready'
-                  : 'Window size: ${_windowSize!.width.round()} × ${_windowSize!.height.round()}',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
-              children: [
-                FilledButton.tonal(
-                  onPressed: () => _resizeWindow(900, 600),
-                  child: const Text('900 × 600'),
-                ),
-                FilledButton.tonal(
-                  onPressed: () => _resizeWindow(1280, 800),
-                  child: const Text('1280 × 800'),
-                ),
-                OutlinedButton(
-                  onPressed: () => QFlutterWindow.center(),
-                  child: const Text('居中 Center'),
-                ),
-              ],
-            ),
+            const SizedBox(width: 8),
+            Text(widget.title),
           ],
         ),
       ),
+      body: body,
       floatingActionButton: FloatingActionButton(
         onPressed: _incrementCounter,
         tooltip: 'Increment',
+        backgroundColor: widget.isSecondary ? scheme.primary : null,
+        foregroundColor: widget.isSecondary ? scheme.onPrimary : null,
         child: const Icon(Icons.add),
       ),
     );

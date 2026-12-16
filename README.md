@@ -1,8 +1,8 @@
 # QFlutter
 
-**中文** | 用 Qt 6 `QWindow` 作为原生窗口，通过 Flutter Embedder C API 在窗口里运行 Flutter 界面的跨平台宿主框架实验项目。
+**中文** | 用 Qt 6 `QWindow` 作为原生窗口，通过 Flutter Embedder C API 在窗口里运行 Flutter 界面的跨平台宿主框架实验项目，支持单引擎多窗口（多视图）。
 
-**English** | An experimental cross-platform host that owns a native window with Qt 6 `QWindow` and runs Flutter UI inside it through the Flutter Embedder C API.
+**English** | An experimental cross-platform host that owns native windows with Qt 6 `QWindow` and runs Flutter UI inside them through the Flutter Embedder C API, with single-engine multi-window (multi-view) support.
 
 ![QFlutter running on Windows](docs/screenshot.png)
 
@@ -15,6 +15,7 @@
 - Qt `QWindow` 负责窗口创建、尺寸变化、DPI 与鼠标/滚轮输入；
 - Flutter Engine 通过 Embedder API（OpenGL 后端）渲染到同一个窗口表面；
 - Flutter 视图尺寸与原生客户区实时同步，窗口缩放/最大化时画面始终铺满窗口；
+- 单个 Flutter Engine 通过 `FlutterEngineAddView` / `FlutterEngineRemoveView` 与 `FlutterCompositor` 驱动多个原生窗口，每个窗口拥有独立的 `FlutterView`、事件与 DPI；
 - 构建时自动把引擎库、ICU 数据和 `flutter_assets` 复制到可执行文件旁边，启动时自动查找。
 
 **English**
@@ -22,7 +23,41 @@
 - Qt `QWindow` owns the native window, resize/DPI handling and mouse/wheel input;
 - Flutter Engine renders into the same window surface via the Embedder API (OpenGL backend);
 - Flutter's view metrics stay in sync with the native client area, so the frame always fills the window on resize/maximize;
+- One Flutter Engine drives multiple native windows via `FlutterEngineAddView` / `FlutterEngineRemoveView` and a `FlutterCompositor`; every window has its own `FlutterView`, input events and DPI;
 - Engine library, ICU data and `flutter_assets` are copied beside the executable at build time and auto-detected at startup.
+
+## 多窗口方案 / Multi-window design
+
+![QFlutter multi-window](docs/screenshot_multi_window.png)
+
+**中文**
+
+- **单引擎多视图**：主窗口使用引擎的隐式视图 `0`，副窗口通过 `FlutterEngineAddView` 分配新 `viewId` 注册视图，关闭时调用 `FlutterEngineRemoveView` 移除。
+- **viewId 作为关联键**：每个 `QtWindow` 持有自己的 `viewId`，`FlutterContext` 维护 `viewId -> QtWindow` 的视图表；窗口尺寸/DPI、指针、焦点事件都带上对应 `viewId` 发给引擎。
+- **合成渲染**：使用 `FlutterCompositor` 为每个视图创建 OpenGL FBO backing store；`present_view_callback` 按 `view_id` 找到对应窗口，`makeCurrent` 后把视图画面 blit 到窗口默认帧缓冲并 `swapBuffers`，再切回离屏上下文。
+- **Dart 侧页面**：`runWidget` + `ViewCollection` 遍历 `PlatformDispatcher.views`，每个 `FlutterView` 用 `View(key: ValueKey(viewId), view: view)` 包裹一棵独立页面树（示例中主窗口为紫色简洁布局，副窗口为橙色卡片布局，便于区分）。
+- **插件操作**：`qflutter_window` 的 `openWindow` / `closeWindow` 创建、关闭副窗口；`getSize` / `setSize` / `setMinSize` / `center` 支持 `viewId` 指定目标窗口。关闭副窗口会移除对应视图并销毁窗口，关闭主窗口会停止引擎并清理所有副窗口。
+
+```dart
+ViewCollection(
+  views: [
+    for (final view in views)
+      View(
+        key: ValueKey<int>(view.viewId),
+        view: view,
+        child: FlutterDemoWindow(viewId: view.viewId),
+      ),
+  ],
+)
+```
+
+**English**
+
+- **One engine, many views**: the main window uses the engine's implicit view `0`; each secondary window registers a new view through `FlutterEngineAddView` with a fresh view id and is removed with `FlutterEngineRemoveView`.
+- **`viewId` is the join key**: every `QtWindow` stores its own view id and `FlutterContext` keeps a `viewId -> QtWindow` table; metrics/DPI, pointer and focus events all carry that view id back to the engine.
+- **Compositing**: a `FlutterCompositor` creates an OpenGL FBO backing store per view; `present_view_callback` looks up the window by `view_id`, calls `makeCurrent`, blits the view's layers into the window's default framebuffer, swaps buffers and restores the offscreen context.
+- **Dart pages**: `runWidget` + `ViewCollection` iterates `PlatformDispatcher.views` and wraps each `FlutterView` in a `View(key: ValueKey(viewId), view: view, ...)` with its own widget tree (the demo uses a plain purple layout for the main window and an orange card layout for secondary windows so they are easy to tell apart).
+- **Plugin**: `qflutter_window` exposes `openWindow` / `closeWindow` and accepts `viewId` in `getSize` / `setSize` / `setMinSize` / `center`. Closing a secondary window removes its view and destroys the window; closing the main window stops the engine and cleans up all secondary windows.
 
 ## 项目结构 / Project layout
 
@@ -31,11 +66,13 @@ QFlutter/
 ├── src/
 │   ├── main.cpp               # 应用入口与参数/资源路径探测 (entry & asset lookup)
 │   ├── QtWindow.h/.cpp        # QWindow 子类：事件与指针输入 (window & input)
-│   └── FlutterContext.h/.cpp   # Embedder 引擎上下文与 GL 上下文 (embedder context)
+│   └── FlutterContext.h/.cpp  # 引擎上下文、多视图合成与 GL 上下文 (embedder context & compositor)
 ├── flutter_app/               # Flutter 示例工程 (demo Flutter app)
 ├── plugins/qflutter_window/   # 窗口大小控制插件 (window size plugin)
 ├── flutter_embedder_sdk/      # embedder.h / flutter_engine.dll / icudtl.dat
-├── docs/screenshot.png        # 运行截图 (screenshot)
+├── docs/
+│   ├── screenshot.png              # 主窗口运行截图 (main window screenshot)
+│   └── screenshot_multi_window.png # 多窗口运行截图 (multi-window screenshot)
 └── CMakeLists.txt
 ```
 
@@ -113,14 +150,15 @@ QFlutter/
 - Flutter 视图铺满窗口，支持 DPI 变化
 - 鼠标移动、悬停、按下、松开、滚轮事件
 - 自动复制与探测引擎库、ICU、Flutter 资源
-- 平台通道示例插件 `qflutter_window`：`getSize` / `setSize` / `setMinSize` / `center`
+- 单引擎多窗口：`FlutterEngineAddView` / `FlutterEngineRemoveView` + OpenGL `FlutterCompositor`，支持创建/关闭副窗口、窗口间独立渲染与输入
+- 平台通道示例插件 `qflutter_window`：`getSize` / `setSize` / `setMinSize` / `center`（可指定 `viewId`）、`openWindow` / `closeWindow`
 
 **未完成 (Not yet implemented)**
 
-- 键盘/文本输入（IME）、剪贴板、无障碍、平台通道
+- 键盘/文本输入（IME）、剪贴板、无障碍
 - 生命周期暂停/恢复
 - Linux / macOS 实测（目前仅在 Windows 上验证）
-- 多窗口支持
+- 平台视图（platform views）合成；多窗口下的完整焦点/窗口层级 API
 
 ## 许可证 / License
 

@@ -13,6 +13,10 @@ class QtWindow final : public QWindow {
 public:
     explicit QtWindow(QWindow* parent = nullptr);
 
+    /// Flutter view id this native window is bound to (-1 until attached).
+    qint64 viewId() const { return m_viewId; }
+    void setViewId(qint64 viewId) { m_viewId = viewId; }
+
 signals:
     void metricsChanged();
     void windowClosing();
@@ -38,4 +42,5 @@ protected:
 
 private:
     QPointF m_lastMousePosition;
+    qint64 m_viewId = -1;
 };

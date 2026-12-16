@@ -2,6 +2,7 @@
 #include "QtWindow.h"
 
 #include <QOpenGLContext>
+#include <QOpenGLExtraFunctions>
 #include <QOffscreenSurface>
 #include <QSurfaceFormat>
 #include <QGuiApplication>
@@ -13,6 +14,7 @@
 #include <QTimer>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QHash>
 #include <QtMath>
 
 #ifdef Q_OS_WIN
@@ -26,6 +28,7 @@
 #include <limits>
 #include <deque>
 #include <map>
+#include <memory>
 
 namespace {
 
@@ -33,6 +36,8 @@ namespace {
 constexpr FlutterViewId kImplicitViewId = 0;
 constexpr uint64_t kDefaultFrameIntervalNanos = 16'666'667ULL;
 constexpr size_t kMaxWindowDimension = 100000;
+constexpr int kDefaultWindowWidth = 900;
+constexpr int kDefaultWindowHeight = 600;
 
 // --- Minimal StandardMethodCodec support -----------------------------------
 // Flutter's MethodChannel uses StandardMethodCodec: a method call is a
@@ -50,6 +55,15 @@ constexpr uint8_t kValueFloat64 = 6;
 constexpr uint8_t kValueString = 7;
 constexpr uint8_t kValueList = 12;
 constexpr uint8_t kValueMap = 13;
+
+struct ArgValue {
+    enum class Type { Null, Number, String };
+    Type type = Type::Null;
+    double number = 0.0;
+    QString string;
+};
+
+using ArgMap = std::map<QString, ArgValue>;
 
 class StdReader {
 public:
@@ -93,9 +107,9 @@ public:
         return value;
     }
 
-    // Reads the arguments value as a string -> number map (null is allowed and
-    // yields an empty map). Other container types are rejected.
-    bool readNumberMap(std::map<QString, double>& out) {
+    // Reads the arguments value as a string -> (number|string) map. Null is
+    // allowed and yields an empty map. Other container/value types are rejected.
+    bool readArgs(ArgMap& out) {
         const uint8_t type = u8();
         if (!ok_ || type == kValueNull) return ok_;
         if (type != kValueMap) {
@@ -109,26 +123,35 @@ public:
                 break;
             }
             const QString key = string();
+            ArgValue value;
             const uint8_t valueType = u8();
-            double value = 0.0;
             switch (valueType) {
             case kValueNull:
-                value = std::numeric_limits<double>::quiet_NaN();
+                value.type = ArgValue::Type::Null;
                 break;
             case kValueTrue:
-                value = 1.0;
+                value.type = ArgValue::Type::Number;
+                value.number = 1.0;
                 break;
             case kValueFalse:
-                value = 0.0;
+                value.type = ArgValue::Type::Number;
+                value.number = 0.0;
                 break;
             case kValueInt32:
-                value = static_cast<double>(static_cast<int32_t>(readLittle(4)));
+                value.type = ArgValue::Type::Number;
+                value.number = static_cast<double>(static_cast<int32_t>(readLittle(4)));
                 break;
             case kValueInt64:
-                value = static_cast<double>(static_cast<int64_t>(readLittle(8)));
+                value.type = ArgValue::Type::Number;
+                value.number = static_cast<double>(static_cast<int64_t>(readLittle(8)));
                 break;
             case kValueFloat64:
-                value = f64();
+                value.type = ArgValue::Type::Number;
+                value.number = f64();
+                break;
+            case kValueString:
+                value.type = ArgValue::Type::String;
+                value.string = string();
                 break;
             default:
                 ok_ = false;
@@ -237,6 +260,13 @@ QByteArray successEnvelopeVoid() {
     return writer.data;
 }
 
+QByteArray successEnvelopeNumber(double value) {
+    StdWriter writer;
+    writer.putU8(0);
+    writer.putDouble(value);
+    return writer.data;
+}
+
 QByteArray successEnvelopeSize(int width, int height) {
     StdWriter writer;
     writer.putU8(0);
@@ -257,16 +287,68 @@ QByteArray errorEnvelope(const QString& code, const QString& message) {
 
 class FlutterContext::Impl {
 public:
-    Impl(QtWindow* window, QObject* owner) : window(window), owner(owner) {}
+    // One Flutter view backed by one native QtWindow. The implicit view 0 is
+    // the main window passed to FlutterContext; additional views are created by
+    // "createWindow" and registered with FlutterEngineAddView.
+    struct ViewEntry {
+        FlutterViewId viewId = kImplicitViewId;
+        QtWindow* window = nullptr;
+        bool added = false;
+        bool removing = false;
+        bool pointerAdded = false;
+    };
+    using ViewPtr = std::shared_ptr<ViewEntry>;
 
-    QtWindow* window = nullptr;
+    // GPU resources backing a FlutterLayer rendered into an offscreen FBO.
+    struct BackingStore {
+        GLuint fbo = 0;
+        GLuint texture = 0;
+        GLuint depthStencil = 0;
+        int width = 0;
+        int height = 0;
+    };
+
+    struct AddViewRequest {
+        Impl* self = nullptr;
+        FlutterViewId viewId = kImplicitViewId;
+    };
+
+    struct RemoveViewRequest {
+        Impl* self = nullptr;
+        FlutterViewId viewId = kImplicitViewId;
+    };
+
+    Impl(QtWindow* window, QObject* owner) : window(window), owner(owner) {
+        if (window) {
+            auto entry = std::make_shared<ViewEntry>();
+            entry->viewId = kImplicitViewId;
+            entry->window = window;
+            views.emplace(kImplicitViewId, entry);
+            windowViews.insert(window, kImplicitViewId);
+            window->setViewId(kImplicitViewId);
+            attachWindow(window, kImplicitViewId, /*implicit=*/true);
+        }
+    }
+
+    QtWindow* window = nullptr;  // implicit view (main window)
     QObject* owner = nullptr;
     std::atomic<FlutterEngine> engine{nullptr};
     // Root context created on the GUI thread; render/resource contexts share with it.
     QOpenGLContext* shareContext = nullptr;
     QOffscreenSurface* resourceSurface = nullptr;
+    // Offscreen surface the engine's render context is current on. Flutter
+    // renders views into compositor backing stores (FBOs), then presentView()
+    // switches the context to each window's surface to blit and swap.
+    QOffscreenSurface* renderSurface = nullptr;
     std::atomic<bool> shuttingDown{false};
-    bool pointerAdded = false;
+
+    QMutex viewsMutex;
+    std::map<FlutterViewId, ViewPtr> views;
+    QHash<QtWindow*, FlutterViewId> windowViews;
+    FlutterViewId nextViewId = 1;
+
+    // FlutterCompositor used for multi-view rendering.
+    FlutterCompositor compositor{};
 
     // Platform task runner serviced by the Qt GUI event loop. The Embedder
     // dispatches platform messages (and other platform-thread work) through this
@@ -298,16 +380,16 @@ public:
 
     static bool makeCurrent(void* userData) {
         auto* self = static_cast<Impl*>(userData);
-        if (!self || !self->window) return false;
+        if (!self) return false;
         if (!tlsRenderContext) {
             tlsRenderContext = self->createSharedContext();
             if (!tlsRenderContext) return false;
         }
-        // During shutdown the native window may already be gone; fall back to the
-        // offscreen surface so the engine can still make the context current and
-        // release its GL resources.
-        QSurface* surface = self->window->handle() ? static_cast<QSurface*>(self->window)
-                                                   : static_cast<QSurface*>(self->resourceSurface);
+        QSurface* surface = self->renderSurface
+                                ? static_cast<QSurface*>(self->renderSurface)
+                                : (self->resourceSurface
+                                       ? static_cast<QSurface*>(self->resourceSurface)
+                                       : nullptr);
         if (!surface) return false;
         return tlsRenderContext->makeCurrent(surface);
     }
@@ -317,16 +399,15 @@ public:
         return true;
     }
 
-    static bool present(void* userData) {
-        auto* self = static_cast<Impl*>(userData);
-        if (!self || !self->window || !tlsRenderContext) return false;
-        if (QOpenGLContext::currentContext() != tlsRenderContext) return false;
-        tlsRenderContext->swapBuffers(self->window);
-        return true;
-    }
+    // With a FlutterCompositor the engine hands finished frames back through
+    // presentViewCallback(); the renderer's present hook is not used to swap
+    // window buffers, but the embedder ABI still requires one of present /
+    // present_with_info to be set.
+    static bool present(void*) { return true; }
 
     static uint32_t fbo(void*) {
-        // Flutter renders into the default framebuffer of the QWindow surface.
+        // Backing stores are created by the compositor; the default target is
+        // the root surface (unused while a compositor is installed).
         return 0;
     }
 
@@ -345,6 +426,205 @@ public:
         if (!ctx || !name) return nullptr;
         return reinterpret_cast<void*>(ctx->getProcAddress(QByteArray(name)));
     }
+
+    // --- Compositor callbacks (invoked on the engine raster thread with the
+    // render context current) ------------------------------------------------
+
+    static bool createBackingStore(const FlutterBackingStoreConfig* config,
+                                   FlutterBackingStore* out, void* userData) {
+        Q_UNUSED(userData);
+        if (!config || !out) return false;
+        QOpenGLContext* ctx = QOpenGLContext::currentContext();
+        if (!ctx) return false;
+        QOpenGLExtraFunctions* gl = ctx->extraFunctions();
+        if (!gl) return false;
+
+        const int width = static_cast<int>(config->size.width);
+        const int height = static_cast<int>(config->size.height);
+        if (width <= 0 || height <= 0) return false;
+
+        GLuint texture = 0;
+        GLuint fbo = 0;
+        GLuint depthStencil = 0;
+
+        gl->glGenTextures(1, &texture);
+        gl->glBindTexture(GL_TEXTURE_2D, texture);
+        gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        gl->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA,
+                         GL_UNSIGNED_BYTE, nullptr);
+        gl->glBindTexture(GL_TEXTURE_2D, 0);
+
+        gl->glGenFramebuffers(1, &fbo);
+        gl->glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        gl->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                   GL_TEXTURE_2D, texture, 0);
+
+        gl->glGenRenderbuffers(1, &depthStencil);
+        gl->glBindRenderbuffer(GL_RENDERBUFFER, depthStencil);
+        gl->glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
+        gl->glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                                      GL_RENDERBUFFER, depthStencil);
+        gl->glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT,
+                                      GL_RENDERBUFFER, depthStencil);
+
+        const GLenum status = gl->glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        gl->glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+        if (status != GL_FRAMEBUFFER_COMPLETE) {
+            if (fbo) gl->glDeleteFramebuffers(1, &fbo);
+            if (texture) gl->glDeleteTextures(1, &texture);
+            if (depthStencil) gl->glDeleteRenderbuffers(1, &depthStencil);
+            qWarning() << "Compositor backing store FBO incomplete:" << Qt::hex << status;
+            return false;
+        }
+
+        auto* store = new BackingStore{fbo, texture, depthStencil, width, height};
+        *out = FlutterBackingStore{};
+        out->struct_size = sizeof(FlutterBackingStore);
+        out->type = kFlutterBackingStoreTypeOpenGL;
+        out->user_data = store;
+        out->open_gl.type = kFlutterOpenGLTargetTypeFramebuffer;
+        out->open_gl.framebuffer.target = GL_RGBA8;
+        out->open_gl.framebuffer.name = fbo;
+        out->open_gl.framebuffer.user_data = store;
+        // Actual cleanup happens in collectBackingStore(), matching the ABI
+        // contract: the destruction callback is a no-op placeholder.
+        out->open_gl.framebuffer.destruction_callback = [](void*) {};
+        return true;
+    }
+
+    static bool collectBackingStore(const FlutterBackingStore* renderer, void* userData) {
+        Q_UNUSED(userData);
+        if (!renderer) return true;
+        if (renderer->type != kFlutterBackingStoreTypeOpenGL ||
+            renderer->open_gl.type != kFlutterOpenGLTargetTypeFramebuffer) {
+            return true;
+        }
+        auto* store = static_cast<BackingStore*>(
+            renderer->open_gl.framebuffer.user_data);
+        if (!store) return true;
+        if (QOpenGLContext* ctx = QOpenGLContext::currentContext()) {
+            if (QOpenGLExtraFunctions* gl = ctx->extraFunctions()) {
+                if (store->fbo) gl->glDeleteFramebuffers(1, &store->fbo);
+                if (store->texture) gl->glDeleteTextures(1, &store->texture);
+                if (store->depthStencil) gl->glDeleteRenderbuffers(1, &store->depthStencil);
+            }
+        }
+        delete store;
+        return true;
+    }
+
+    // Blit the view's layers from the compositor FBOs into the native window's
+    // default framebuffer and present. Runs on the engine raster thread.
+    static bool presentView(const FlutterPresentViewInfo* info) {
+        if (!info) return false;
+        auto* self = static_cast<Impl*>(info->user_data);
+        if (!self) return false;
+        QOpenGLContext* ctx = QOpenGLContext::currentContext();
+        if (!ctx) return false;
+        QOpenGLExtraFunctions* gl = ctx->extraFunctions();
+
+        // Keep the lock while presenting so the window cannot be destroyed by
+        // the GUI thread until we are done using its surface.
+        QMutexLocker locker(&self->viewsMutex);
+        auto it = self->views.find(info->view_id);
+        if (it == self->views.end() || !it->second || !it->second->window) {
+            return true;  // frame for a view that is already gone
+        }
+        ViewEntry& entry = *it->second;
+        if (entry.removing) return true;
+        QtWindow* win = entry.window;
+        if (!win->isVisible() || !win->isExposed()) return true;
+
+        if (!ctx->makeCurrent(win)) return false;
+        gl = ctx->extraFunctions();
+        if (!gl) {
+            if (self->renderSurface) ctx->makeCurrent(self->renderSurface);
+            return false;
+        }
+
+        const QSize physical = physicalSurfaceSize(win);
+        if (physical.isEmpty()) {
+            if (self->renderSurface) ctx->makeCurrent(self->renderSurface);
+            return true;
+        }
+
+        gl->glDisable(GL_SCISSOR_TEST);
+        gl->glViewport(0, 0, physical.width(), physical.height());
+        gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        gl->glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        gl->glClear(GL_COLOR_BUFFER_BIT);
+
+        for (size_t i = 0; i < info->layers_count; ++i) {
+            const FlutterLayer* layer = info->layers ? info->layers[i] : nullptr;
+            if (!layer || layer->type != kFlutterLayerContentTypeBackingStore ||
+                !layer->backing_store) {
+                continue;
+            }
+            const FlutterBackingStore* backing = layer->backing_store;
+            if (backing->type != kFlutterBackingStoreTypeOpenGL ||
+                backing->open_gl.type != kFlutterOpenGLTargetTypeFramebuffer) {
+                continue;
+            }
+            auto* store = static_cast<BackingStore*>(
+                backing->open_gl.framebuffer.user_data);
+            if (!store) continue;
+
+            const GLint dstX0 = static_cast<GLint>(std::lround(layer->offset.x));
+            const GLint dstY0 = static_cast<GLint>(std::lround(layer->offset.y));
+            const GLint dstX1 = dstX0 + static_cast<GLint>(std::lround(layer->size.width));
+            const GLint dstY1 = dstY0 + static_cast<GLint>(std::lround(layer->size.height));
+
+            gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, store->fbo);
+            gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            gl->glBlitFramebuffer(0, 0, store->width, store->height,
+                                  dstX0, dstY0, dstX1, dstY1,
+                                  GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        }
+        gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+        ctx->swapBuffers(win);
+        // Restore the engine's offscreen surface for the next view / frame.
+        if (self->renderSurface) ctx->makeCurrent(self->renderSurface);
+        return true;
+    }
+
+    static void addViewCallback(const FlutterAddViewResult* result) {
+        if (!result) return;
+        auto* req = static_cast<AddViewRequest*>(result->user_data);
+        if (!req) return;
+        Impl* self = req->self;
+        const FlutterViewId viewId = req->viewId;
+        const bool added = result->added;
+        delete req;
+        if (!self || !self->owner) return;
+        QMetaObject::invokeMethod(
+            self->owner,
+            [self, viewId, added] { self->onViewAdded(viewId, added); },
+            Qt::QueuedConnection);
+    }
+
+    static void removeViewCallback(const FlutterRemoveViewResult* result) {
+        if (!result) return;
+        auto* req = static_cast<RemoveViewRequest*>(result->user_data);
+        if (!req) return;
+        Impl* self = req->self;
+        const FlutterViewId viewId = req->viewId;
+        const bool removed = result->removed;
+        delete req;
+        if (!self || !self->owner) return;
+        QMetaObject::invokeMethod(
+            self->owner,
+            [self, viewId, removed] { self->onViewRemoved(viewId, removed); },
+            Qt::QueuedConnection);
+    }
+
+    // --- Engine thread runners / vsync ---------------------------------------
 
     void deliverVsync(intptr_t baton, uint64_t frameStartNanos) {
         FlutterEngine eng = engine.load(std::memory_order_acquire);
@@ -440,6 +720,16 @@ public:
         customTaskRunners.platform_task_runner = &platformTaskRunner;
     }
 
+    void configureCompositor() {
+        compositor = {};
+        compositor.struct_size = sizeof(FlutterCompositor);
+        compositor.user_data = this;
+        compositor.create_backing_store_callback = &Impl::createBackingStore;
+        compositor.collect_backing_store_callback = &Impl::collectBackingStore;
+        compositor.present_view_callback = &Impl::presentView;
+        compositor.avoid_backing_store_cache = false;
+    }
+
     void sendPlatformResponse(const FlutterPlatformMessage* message,
                               const QByteArray& payload) {
         FlutterEngine eng = engine.load(std::memory_order_acquire);
@@ -457,9 +747,329 @@ public:
                                                  nullptr, 0);
     }
 
+    // --- Window / view lifecycle (GUI thread) --------------------------------
+
+    static QSize physicalSurfaceSize(QtWindow* win) {
+        if (!win) return {};
+#ifdef Q_OS_WIN
+        if (HWND hwnd = reinterpret_cast<HWND>(win->winId())) {
+            RECT rc{};
+            if (::GetClientRect(hwnd, &rc)) {
+                const int w = rc.right - rc.left;
+                const int h = rc.bottom - rc.top;
+                if (w > 0 && h > 0) return QSize(w, h);
+            }
+        }
+#endif
+        const qreal dpr = win->devicePixelRatio();
+        return QSize(qRound(win->width() * dpr), qRound(win->height() * dpr));
+    }
+
+    FlutterWindowMetricsEvent makeMetrics(QtWindow* win, FlutterViewId viewId) const {
+        FlutterWindowMetricsEvent event{};
+        event.struct_size = sizeof(event);
+        const QSize physical = physicalSurfaceSize(win);
+        event.width = static_cast<size_t>(qMax(1, physical.width()));
+        event.height = static_cast<size_t>(qMax(1, physical.height()));
+        event.pixel_ratio = win ? win->devicePixelRatio() : 1.0;
+        event.view_id = viewId;
+        return event;
+    }
+
+    ViewPtr findView(FlutterViewId viewId) {
+        QMutexLocker locker(&viewsMutex);
+        auto it = views.find(viewId);
+        return it == views.end() ? nullptr : it->second;
+    }
+
+    QtWindow* windowForView(FlutterViewId viewId) {
+        ViewPtr entry = findView(viewId);
+        if (!entry || entry->removing) return nullptr;
+        return entry->window;
+    }
+
+    void attachWindow(QtWindow* win, FlutterViewId viewId, bool implicit) {
+        if (!win) return;
+        connect(win, &QtWindow::metricsChanged, owner, [this, viewId, win] {
+            sendMetrics(viewId, win);
+        });
+        connect(win, &QtWindow::pointerEvent, owner,
+            [this, viewId, win](double x, double y, int phase, int buttons,
+                                double scrollX, double scrollY) {
+                sendPointer(viewId, win, x, y, phase, buttons, scrollX, scrollY);
+            });
+        connect(win, &QWindow::activeChanged, owner, [this, viewId, win] {
+            sendFocus(viewId, win);
+        });
+        if (!implicit) {
+            connect(win, &QtWindow::windowClosing, owner, [this, viewId] {
+                requestRemoveView(viewId);
+            });
+        }
+    }
+
+    void onViewAdded(FlutterViewId viewId, bool added) {
+        ViewPtr entry = findView(viewId);
+        if (!entry || !entry->window) return;
+        if (!added) {
+            qWarning() << "FlutterEngineAddView failed for view" << viewId;
+            cleanupView(viewId);
+            return;
+        }
+        {
+            QMutexLocker locker(&viewsMutex);
+            entry->added = true;
+        }
+        sendMetrics(viewId, entry->window);
+        sendFocus(viewId, entry->window);
+    }
+
+    void onViewRemoved(FlutterViewId viewId, bool removed) {
+        if (!removed) {
+            qWarning() << "FlutterEngineRemoveView reported failure for view" << viewId;
+        }
+        cleanupView(viewId);
+    }
+
+    void cleanupView(FlutterViewId viewId) {
+        ViewPtr entry;
+        {
+            QMutexLocker locker(&viewsMutex);
+            auto it = views.find(viewId);
+            if (it != views.end()) {
+                entry = it->second;
+                views.erase(it);
+            }
+            if (entry && entry->window) windowViews.remove(entry->window);
+        }
+        if (entry && entry->window && entry->window != window) {
+            QtWindow* win = entry->window;
+            entry->window = nullptr;
+            win->hide();
+            win->deleteLater();
+        }
+    }
+
+    void clearViewsForStop() {
+        std::vector<QtWindow*> toDelete;
+        {
+            QMutexLocker locker(&viewsMutex);
+            for (auto& kv : views) {
+                ViewPtr& entry = kv.second;
+                if (!entry) continue;
+                if (kv.first == kImplicitViewId) {
+                    entry->added = false;
+                    entry->removing = false;
+                    entry->pointerAdded = false;
+                    continue;
+                }
+                if (entry->window && entry->window != window) {
+                    toDelete.push_back(entry->window);
+                    windowViews.remove(entry->window);
+                    entry->window = nullptr;
+                }
+            }
+            for (auto it = views.begin(); it != views.end();) {
+                if (it->first == kImplicitViewId) {
+                    ++it;
+                } else {
+                    it = views.erase(it);
+                }
+            }
+        }
+        for (QtWindow* win : toDelete) {
+            win->hide();
+            win->deleteLater();
+        }
+    }
+
+    FlutterViewId createWindow(int width, int height, const QString& title,
+                               QString* errorCode, QString* errorMessage) {
+        FlutterEngine eng = engine.load(std::memory_order_acquire);
+        if (!eng) {
+            if (errorCode) *errorCode = QStringLiteral("NO_ENGINE");
+            if (errorMessage) *errorMessage = QStringLiteral("Flutter engine is not running.");
+            return -1;
+        }
+        if (width <= 0 || height <= 0 || width > static_cast<int>(kMaxWindowDimension) ||
+            height > static_cast<int>(kMaxWindowDimension)) {
+            if (errorCode) *errorCode = QStringLiteral("INVALID_ARGS");
+            if (errorMessage) *errorMessage = QStringLiteral("Window size must be positive and finite.");
+            return -1;
+        }
+
+        const FlutterViewId viewId = nextViewId++;
+        auto* win = new QtWindow();
+        win->setViewId(viewId);
+        win->setTitle(title.isEmpty() ? QStringLiteral("QFlutter Window") : title);
+        win->resize(width, height);
+
+        auto entry = std::make_shared<ViewEntry>();
+        entry->viewId = viewId;
+        entry->window = win;
+        {
+            QMutexLocker locker(&viewsMutex);
+            views.emplace(viewId, entry);
+            windowViews.insert(win, viewId);
+        }
+        attachWindow(win, viewId, /*implicit=*/false);
+        win->show();
+
+        FlutterWindowMetricsEvent metrics = makeMetrics(win, viewId);
+        auto* req = new AddViewRequest{this, viewId};
+        FlutterAddViewInfo info{};
+        info.struct_size = sizeof(FlutterAddViewInfo);
+        info.view_id = viewId;
+        info.view_metrics = &metrics;
+        info.user_data = req;
+        info.add_view_callback = &Impl::addViewCallback;
+
+        const FlutterEngineResult result = FlutterEngineAddView(eng, &info);
+        if (result != kSuccess) {
+            delete req;
+            cleanupView(viewId);
+            if (errorCode) *errorCode = QStringLiteral("ADD_VIEW_FAILED");
+            if (errorMessage) {
+                *errorMessage = QStringLiteral("FlutterEngineAddView failed (%1).")
+                                    .arg(static_cast<int>(result));
+            }
+            return -1;
+        }
+        return viewId;
+    }
+
+    void requestRemoveView(FlutterViewId viewId) {
+        if (viewId == kImplicitViewId) return;
+        FlutterEngine eng = engine.load(std::memory_order_acquire);
+        if (!eng) {
+            cleanupView(viewId);
+            return;
+        }
+        ViewPtr entry = findView(viewId);
+        if (!entry) return;
+        {
+            QMutexLocker locker(&viewsMutex);
+            auto it = views.find(viewId);
+            if (it == views.end()) return;
+            if (it->second->removing) return;
+            it->second->removing = true;
+        }
+
+        auto* req = new RemoveViewRequest{this, viewId};
+        FlutterRemoveViewInfo info{};
+        info.struct_size = sizeof(FlutterRemoveViewInfo);
+        info.view_id = viewId;
+        info.user_data = req;
+        info.remove_view_callback = &Impl::removeViewCallback;
+        const FlutterEngineResult result = FlutterEngineRemoveView(eng, &info);
+        if (result != kSuccess) {
+            delete req;
+            cleanupView(viewId);
+        }
+    }
+
+    // --- Metrics / pointer / focus -------------------------------------------
+
+    void sendMetrics(FlutterViewId viewId, QtWindow* win) {
+        if (!win) return;
+        FlutterEngine eng = engine.load(std::memory_order_acquire);
+        if (!eng) return;
+        {
+            QMutexLocker locker(&viewsMutex);
+            auto it = views.find(viewId);
+            if (it == views.end() || !it->second || !it->second->added ||
+                it->second->removing) {
+                return;
+            }
+        }
+        if (!win->isExposed()) return;
+        const QSize physical = physicalSurfaceSize(win);
+        if (physical.isEmpty()) return;
+        FlutterWindowMetricsEvent event = makeMetrics(win, viewId);
+        FlutterEngineSendWindowMetricsEvent(eng, &event);
+    }
+
+    void sendFocus(FlutterViewId viewId, QtWindow* win) {
+        if (!win) return;
+        FlutterEngine eng = engine.load(std::memory_order_acquire);
+        if (!eng) return;
+        {
+            QMutexLocker locker(&viewsMutex);
+            auto it = views.find(viewId);
+            if (it == views.end() || !it->second || !it->second->added ||
+                it->second->removing) {
+                return;
+            }
+        }
+        FlutterViewFocusEvent event{};
+        event.struct_size = sizeof(event);
+        event.view_id = viewId;
+        event.state = win->isActive() ? kFocused : kUnfocused;
+        event.direction = kUndefined;
+        FlutterEngineSendViewFocusEvent(eng, &event);
+    }
+
+    void sendPointer(FlutterViewId viewId, QtWindow* win, double x, double y,
+                     int phase, int buttons, double scrollX, double scrollY) {
+        FlutterEngine eng = engine.load(std::memory_order_acquire);
+        if (!eng || !win) return;
+
+        ViewPtr entry = findView(viewId);
+        if (!entry || entry->removing) return;
+        {
+            QMutexLocker locker(&viewsMutex);
+            if (!entry->added) return;
+        }
+
+        const qreal dpr = win->devicePixelRatio();
+        const auto timestamp =
+            static_cast<size_t>(FlutterEngineGetCurrentTime() / 1000ULL);
+
+        auto send = [&](FlutterPointerPhase p, int btnMask, double sx, double sy,
+                        FlutterPointerSignalKind kind) {
+            FlutterPointerEvent event{};
+            event.struct_size = sizeof(event);
+            event.phase = p;
+            event.timestamp = timestamp;
+            event.x = x * dpr;
+            event.y = y * dpr;
+            event.device = viewId;
+            event.signal_kind = kind;
+            event.scroll_delta_x = sx * dpr;
+            event.scroll_delta_y = sy * dpr;
+            event.device_kind = kFlutterPointerDeviceKindMouse;
+            event.buttons = btnMask;
+            event.view_id = viewId;
+            FlutterEngineSendPointerEvent(eng, &event, 1);
+        };
+
+        if (phase == kRemove) {
+            if (entry->pointerAdded) {
+                send(kRemove, 0, 0.0, 0.0, kFlutterPointerSignalKindNone);
+                entry->pointerAdded = false;
+            }
+            return;
+        }
+        if (phase == kAdd) {
+            entry->pointerAdded = true;
+            send(kAdd, 0, 0.0, 0.0, kFlutterPointerSignalKindNone);
+            return;
+        }
+        // Flutter requires an add event before any other event for a pointer.
+        if (!entry->pointerAdded) {
+            entry->pointerAdded = true;
+            send(kAdd, 0, 0.0, 0.0, kFlutterPointerSignalKindNone);
+        }
+        const bool scrolling = scrollX != 0.0 || scrollY != 0.0;
+        send(static_cast<FlutterPointerPhase>(phase), buttons, scrollX, scrollY,
+             scrolling ? kFlutterPointerSignalKindScroll : kFlutterPointerSignalKindNone);
+    }
+
+    // --- MethodChannel: qflutter/window --------------------------------------
+
     // Platform message callback for Dart MethodChannels. The Embedder invokes
     // this on the thread that called FlutterEngineRun (the GUI thread here), so
-    // resizing the QWindow directly is safe.
+    // creating/destroying QWindows and resizing them directly is safe.
     void handlePlatformMessage(const FlutterPlatformMessage* message) {
         if (!message || !message->channel) return;
         const QByteArray channel(message->channel);
@@ -478,29 +1088,53 @@ public:
             return;
         }
         const QString method = reader.string();
-        std::map<QString, double> args;
-        if (!reader.readNumberMap(args) || !reader.atEnd()) {
+        ArgMap args;
+        if (!reader.readArgs(args) || !reader.atEnd()) {
             sendPlatformResponse(message, errorEnvelope(QStringLiteral("BAD_ARGS"),
                                                         QStringLiteral("Malformed arguments.")));
             return;
         }
-        if (!window) {
-            sendPlatformResponse(message, errorEnvelope(QStringLiteral("NO_WINDOW"),
-                                                        QStringLiteral("Host window is not available.")));
-            return;
-        }
+
+        auto numberArg = [&args](const QString& key, double fallback) -> double {
+            const auto it = args.find(key);
+            if (it == args.end() || it->second.type != ArgValue::Type::Number) return fallback;
+            return it->second.number;
+        };
+        auto hasNumberArg = [&args](const QString& key) -> bool {
+            const auto it = args.find(key);
+            return it != args.end() && it->second.type == ArgValue::Type::Number &&
+                   std::isfinite(it->second.number);
+        };
+        auto targetViewId = [&]() -> FlutterViewId {
+            const double id = numberArg(QStringLiteral("viewId"),
+                                        static_cast<double>(kImplicitViewId));
+            if (!std::isfinite(id)) return kImplicitViewId;
+            return static_cast<FlutterViewId>(std::llround(id));
+        };
 
         if (method == QLatin1String("getSize")) {
+            QtWindow* win = windowForView(targetViewId());
+            if (!win) {
+                sendPlatformResponse(message, errorEnvelope(
+                    QStringLiteral("NO_SUCH_WINDOW"),
+                    QStringLiteral("The requested window does not exist.")));
+                return;
+            }
             sendPlatformResponse(message,
-                                 successEnvelopeSize(window->width(), window->height()));
+                                 successEnvelopeSize(win->width(), win->height()));
             return;
         }
 
         if (method == QLatin1String("setSize")) {
-            const auto widthIt = args.find(QStringLiteral("width"));
-            const auto heightIt = args.find(QStringLiteral("height"));
-            const double width = widthIt != args.end() ? widthIt->second : NAN;
-            const double height = heightIt != args.end() ? heightIt->second : NAN;
+            QtWindow* win = windowForView(targetViewId());
+            if (!win) {
+                sendPlatformResponse(message, errorEnvelope(
+                    QStringLiteral("NO_SUCH_WINDOW"),
+                    QStringLiteral("The requested window does not exist.")));
+                return;
+            }
+            const double width = numberArg(QStringLiteral("width"), NAN);
+            const double height = numberArg(QStringLiteral("height"), NAN);
             if (!std::isfinite(width) || !std::isfinite(height) || width <= 0.0 ||
                 height <= 0.0 || width > kMaxWindowDimension ||
                 height > kMaxWindowDimension) {
@@ -509,18 +1143,23 @@ public:
                                                    QStringLiteral("Window size must be positive and finite.")));
                 return;
             }
-            window->resize(static_cast<int>(qRound(width)),
-                           static_cast<int>(qRound(height)));
+            win->resize(static_cast<int>(qRound(width)),
+                        static_cast<int>(qRound(height)));
             sendPlatformResponse(message,
-                                 successEnvelopeSize(window->width(), window->height()));
+                                 successEnvelopeSize(win->width(), win->height()));
             return;
         }
 
         if (method == QLatin1String("setMinSize")) {
-            const auto widthIt = args.find(QStringLiteral("width"));
-            const auto heightIt = args.find(QStringLiteral("height"));
-            const double width = widthIt != args.end() ? widthIt->second : NAN;
-            const double height = heightIt != args.end() ? heightIt->second : NAN;
+            QtWindow* win = windowForView(targetViewId());
+            if (!win) {
+                sendPlatformResponse(message, errorEnvelope(
+                    QStringLiteral("NO_SUCH_WINDOW"),
+                    QStringLiteral("The requested window does not exist.")));
+                return;
+            }
+            const double width = numberArg(QStringLiteral("width"), NAN);
+            const double height = numberArg(QStringLiteral("height"), NAN);
             if (!std::isfinite(width) || !std::isfinite(height) || width < 0.0 ||
                 height < 0.0 || width > kMaxWindowDimension ||
                 height > kMaxWindowDimension) {
@@ -529,14 +1168,21 @@ public:
                                                    QStringLiteral("Minimum size must be non-negative and finite.")));
                 return;
             }
-            window->setMinimumSize(QSize(static_cast<int>(qRound(width)),
-                                         static_cast<int>(qRound(height))));
+            win->setMinimumSize(QSize(static_cast<int>(qRound(width)),
+                                      static_cast<int>(qRound(height))));
             sendPlatformResponse(message, successEnvelopeVoid());
             return;
         }
 
         if (method == QLatin1String("center")) {
-            QScreen* screen = window->screen();
+            QtWindow* win = windowForView(targetViewId());
+            if (!win) {
+                sendPlatformResponse(message, errorEnvelope(
+                    QStringLiteral("NO_SUCH_WINDOW"),
+                    QStringLiteral("The requested window does not exist.")));
+                return;
+            }
+            QScreen* screen = win->screen();
             if (!screen) screen = QGuiApplication::primaryScreen();
             if (!screen) {
                 sendPlatformResponse(message,
@@ -545,9 +1191,64 @@ public:
                 return;
             }
             const QRect area = screen->availableGeometry();
-            const QPoint topLeft(area.center().x() - window->width() / 2,
-                                 area.center().y() - window->height() / 2);
-            window->setPosition(topLeft);
+            const QPoint topLeft(area.center().x() - win->width() / 2,
+                                 area.center().y() - win->height() / 2);
+            win->setPosition(topLeft);
+            sendPlatformResponse(message, successEnvelopeVoid());
+            return;
+        }
+
+        if (method == QLatin1String("createWindow")) {
+            const double width = numberArg(QStringLiteral("width"),
+                                           static_cast<double>(kDefaultWindowWidth));
+            const double height = numberArg(QStringLiteral("height"),
+                                            static_cast<double>(kDefaultWindowHeight));
+            QString title = QStringLiteral("QFlutter Window");
+            const auto titleIt = args.find(QStringLiteral("title"));
+            if (titleIt != args.end() && titleIt->second.type == ArgValue::Type::String &&
+                !titleIt->second.string.isEmpty()) {
+                title = titleIt->second.string;
+            }
+            if (!std::isfinite(width) || !std::isfinite(height)) {
+                sendPlatformResponse(message, errorEnvelope(
+                    QStringLiteral("INVALID_ARGS"),
+                    QStringLiteral("Window size must be positive and finite.")));
+                return;
+            }
+            QString errorCode;
+            QString errorMessage;
+            const FlutterViewId viewId = createWindow(
+                static_cast<int>(qRound(width)), static_cast<int>(qRound(height)),
+                title, &errorCode, &errorMessage);
+            if (viewId < 0) {
+                sendPlatformResponse(message, errorEnvelope(errorCode, errorMessage));
+                return;
+            }
+            sendPlatformResponse(message, successEnvelopeNumber(static_cast<double>(viewId)));
+            return;
+        }
+
+        if (method == QLatin1String("closeWindow")) {
+            if (!hasNumberArg(QStringLiteral("viewId"))) {
+                sendPlatformResponse(message, errorEnvelope(
+                    QStringLiteral("INVALID_ARGS"),
+                    QStringLiteral("closeWindow requires a numeric viewId.")));
+                return;
+            }
+            const FlutterViewId viewId = targetViewId();
+            if (viewId == kImplicitViewId) {
+                sendPlatformResponse(message, errorEnvelope(
+                    QStringLiteral("CANNOT_CLOSE_IMPLICIT"),
+                    QStringLiteral("The implicit view cannot be closed.")));
+                return;
+            }
+            if (!windowForView(viewId)) {
+                sendPlatformResponse(message, errorEnvelope(
+                    QStringLiteral("NO_SUCH_WINDOW"),
+                    QStringLiteral("The requested window does not exist.")));
+                return;
+            }
+            requestRemoveView(viewId);
             sendPlatformResponse(message, successEnvelopeVoid());
             return;
         }
@@ -562,104 +1263,13 @@ public:
         auto* self = static_cast<Impl*>(userData);
         if (self) self->handlePlatformMessage(message);
     }
-
-    // Physical pixel size of the actual window surface Flutter presents into.
-    // Qt reports geometry in device-independent pixels; multiplying by the
-    // device pixel ratio can drift from the native surface by a pixel when the
-    // scale factor is fractional, leaving a strip of the window unpainted.
-    // On Windows ask the native window for its exact client rect instead.
-    QSize physicalSurfaceSize() const {
-        if (!window) return {};
-#ifdef Q_OS_WIN
-        if (HWND hwnd = reinterpret_cast<HWND>(window->winId())) {
-            RECT rc{};
-            if (::GetClientRect(hwnd, &rc)) {
-                const int w = rc.right - rc.left;
-                const int h = rc.bottom - rc.top;
-                if (w > 0 && h > 0) return QSize(w, h);
-            }
-        }
-#endif
-        const qreal dpr = window->devicePixelRatio();
-        return QSize(qRound(window->width() * dpr), qRound(window->height() * dpr));
-    }
-
-    void sendMetrics() {
-        FlutterEngine eng = engine.load(std::memory_order_acquire);
-        if (!eng || !window || !window->isExposed()) return;
-        const QSize physical = physicalSurfaceSize();
-        if (physical.isEmpty()) return;
-        const qreal dpr = window->devicePixelRatio();
-        FlutterWindowMetricsEvent event{};
-        event.struct_size = sizeof(event);
-        event.width = static_cast<size_t>(physical.width());
-        event.height = static_cast<size_t>(physical.height());
-        event.pixel_ratio = dpr;
-        event.view_id = kImplicitViewId;
-        FlutterEngineSendWindowMetricsEvent(eng, &event);
-    }
-
-    void sendPointer(double x, double y, int phase, int buttons,
-                     double scrollX, double scrollY) {
-        FlutterEngine eng = engine.load(std::memory_order_acquire);
-        if (!eng || !window) return;
-
-        const qreal dpr = window->devicePixelRatio();
-        const auto timestamp = static_cast<size_t>(FlutterEngineGetCurrentTime() / 1000ULL);
-
-        auto send = [&](FlutterPointerPhase p, int btnMask, double sx, double sy,
-                        FlutterPointerSignalKind kind) {
-            FlutterPointerEvent event{};
-            event.struct_size = sizeof(event);
-            event.phase = p;
-            event.timestamp = timestamp;
-            event.x = x * dpr;
-            event.y = y * dpr;
-            event.device = 0;
-            event.signal_kind = kind;
-            event.scroll_delta_x = sx * dpr;
-            event.scroll_delta_y = sy * dpr;
-            event.device_kind = kFlutterPointerDeviceKindMouse;
-            event.buttons = btnMask;
-            event.view_id = kImplicitViewId;
-            FlutterEngineSendPointerEvent(eng, &event, 1);
-        };
-
-        if (phase == kRemove) {
-            if (pointerAdded) {
-                send(kRemove, 0, 0.0, 0.0, kFlutterPointerSignalKindNone);
-                pointerAdded = false;
-            }
-            return;
-        }
-        if (phase == kAdd) {
-            pointerAdded = true;
-            send(kAdd, 0, 0.0, 0.0, kFlutterPointerSignalKindNone);
-            return;
-        }
-        // Flutter requires an add event before any other event for a pointer.
-        if (!pointerAdded) {
-            pointerAdded = true;
-            send(kAdd, 0, 0.0, 0.0, kFlutterPointerSignalKindNone);
-        }
-        const bool scrolling = scrollX != 0.0 || scrollY != 0.0;
-        send(static_cast<FlutterPointerPhase>(phase), buttons, scrollX, scrollY,
-             scrolling ? kFlutterPointerSignalKindScroll : kFlutterPointerSignalKindNone);
-    }
 };
 
 thread_local QOpenGLContext* FlutterContext::Impl::tlsRenderContext = nullptr;
 thread_local QOpenGLContext* FlutterContext::Impl::tlsResourceContext = nullptr;
 
 FlutterContext::FlutterContext(QtWindow* window, QObject* parent)
-    : QObject(parent), d(std::make_unique<Impl>(window, this)) {
-    if (!window) return;
-    connect(window, &QtWindow::metricsChanged, this, [this] { d->sendMetrics(); });
-    connect(window, &QtWindow::pointerEvent, this,
-        [this](double x, double y, int phase, int buttons, double scrollX, double scrollY) {
-            d->sendPointer(x, y, phase, buttons, scrollX, scrollY);
-        });
-}
+    : QObject(parent), d(std::make_unique<Impl>(window, this)) {}
 
 FlutterContext::~FlutterContext() { stop(); }
 
@@ -684,11 +1294,27 @@ bool FlutterContext::start(const QString& assetsDirectory, const QString& icuDat
     }
     d->shareContext->doneCurrent();
 
-    d->resourceSurface = new QOffscreenSurface();
-    d->resourceSurface->setFormat(d->window->requestedFormat());
-    d->resourceSurface->create();
-    if (!d->resourceSurface->isValid()) {
+    auto makeOffscreenSurface = [this]() -> QOffscreenSurface* {
+        auto* surface = new QOffscreenSurface();
+        surface->setFormat(d->window->requestedFormat());
+        surface->create();
+        if (!surface->isValid()) {
+            delete surface;
+            return nullptr;
+        }
+        return surface;
+    };
+
+    d->resourceSurface = makeOffscreenSurface();
+    if (!d->resourceSurface) {
         qWarning() << "Failed to create offscreen surface for the resource context.";
+        delete d->shareContext;
+        d->shareContext = nullptr;
+        return false;
+    }
+    d->renderSurface = makeOffscreenSurface();
+    if (!d->renderSurface) {
+        qWarning() << "Failed to create offscreen surface for the render context.";
         delete d->resourceSurface;
         d->resourceSurface = nullptr;
         delete d->shareContext;
@@ -706,6 +1332,8 @@ bool FlutterContext::start(const QString& assetsDirectory, const QString& icuDat
     renderer.open_gl.make_resource_current = &Impl::makeResourceCurrent;
     renderer.open_gl.gl_proc_resolver = &Impl::resolveGL;
 
+    d->configureCompositor();
+
     const QByteArray assets = assetsDirectory.toUtf8();
     const QByteArray icu = icuDataPath.toUtf8();
     FlutterProjectArgs args{};
@@ -716,6 +1344,9 @@ bool FlutterContext::start(const QString& assetsDirectory, const QString& icuDat
     args.vsync_callback = &Impl::vsync;
     // Dart MethodChannel bridge (implements the "qflutter/window" plugin channel).
     args.platform_message_callback = &Impl::platformMessage;
+    // Multi-view compositor: engine renders each view into an offscreen FBO
+    // and asks us to present it through presentViewCallback().
+    args.compositor = &d->compositor;
     // Route platform-thread tasks (including platform messages/MethodChannels)
     // through the Qt event loop. Without a platform task runner the engine
     // queues these tasks on its own internal message loop that nothing pumps.
@@ -730,6 +1361,8 @@ bool FlutterContext::start(const QString& assetsDirectory, const QString& icuDat
     if (result != kSuccess) {
         qWarning() << "FlutterEngineInitialize failed:" << result
                    << "(check --assets points to flutter_assets and --icu to icudtl.dat)";
+        delete d->renderSurface;
+        d->renderSurface = nullptr;
         delete d->resourceSurface;
         d->resourceSurface = nullptr;
         delete d->shareContext;
@@ -743,6 +1376,8 @@ bool FlutterContext::start(const QString& assetsDirectory, const QString& icuDat
         qWarning() << "FlutterEngineRunInitialized failed:" << result;
         d->engine.store(nullptr, std::memory_order_release);
         FlutterEngineShutdown(engine);
+        delete d->renderSurface;
+        d->renderSurface = nullptr;
         delete d->resourceSurface;
         d->resourceSurface = nullptr;
         delete d->shareContext;
@@ -750,7 +1385,18 @@ bool FlutterContext::start(const QString& assetsDirectory, const QString& icuDat
         return false;
     }
 
-    d->sendMetrics();
+    // The implicit view (id 0) is created by the engine at startup. Mark it
+    // usable and push the initial metrics of the main window.
+    {
+        FlutterContext::Impl::ViewPtr mainView = d->findView(kImplicitViewId);
+        if (mainView) {
+            QMutexLocker locker(&d->viewsMutex);
+            mainView->added = true;
+            mainView->removing = false;
+            mainView->pointerAdded = false;
+        }
+    }
+    d->sendMetrics(kImplicitViewId, d->window);
     return true;
 }
 
@@ -766,7 +1412,11 @@ void FlutterContext::stop() {
 
     FlutterEngineShutdown(eng);
 
-    d->pointerAdded = false;
+    d->clearViewsForStop();
+    if (d->renderSurface) {
+        delete d->renderSurface;
+        d->renderSurface = nullptr;
+    }
     if (d->resourceSurface) {
         delete d->resourceSurface;
         d->resourceSurface = nullptr;
