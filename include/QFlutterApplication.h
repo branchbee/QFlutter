@@ -1,0 +1,60 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+
+#include "FlutterEngineManager.h"
+#include "FlutterPlatformChannel.h"
+#include "FlutterRenderer.h"
+#include "FlutterTaskRunner.h"
+#include "FlutterViewManager.h"
+#include "QtWindowManager.h"
+
+class QGuiApplication;
+class QtWindow;
+
+/// Application entry point and composition root: parses global configuration
+/// (Flutter assets, ICU data), owns the logical modules and drives the
+/// lifecycle: create main window -> start engine when exposed -> run event loop
+/// -> stop engine and release resources.
+class QFlutterApplication final : public QObject {
+    Q_OBJECT
+public:
+    explicit QFlutterApplication(QGuiApplication& qtApp, QObject* parent = nullptr);
+    ~QFlutterApplication() override;
+
+    QFlutterApplication(const QFlutterApplication&) = delete;
+    QFlutterApplication& operator=(const QFlutterApplication&) = delete;
+
+    /// Parses command line options, resolves the Flutter asset / ICU paths and
+    /// creates the main window. Returns false when configuration is invalid.
+    bool initialize();
+    /// Runs the Qt event loop and stops the engine when it exits.
+    int exec();
+    /// Stops the engine and releases modules/resources. Idempotent.
+    void shutdown();
+
+private:
+    bool resolveConfiguration();
+    void maybeStartEngine();
+    bool startEngine();
+    void stopModules();
+
+    QGuiApplication& m_qtApp;
+    QString m_assetsDirectory;
+    QString m_icuPath;
+
+    // Logical modules (declaration order = construction / destruction order).
+    FlutterEngineManager m_engineManager;
+    QtWindowManager m_windowManager;
+    QFlutterTaskRunner m_taskRunner;
+    FlutterRenderer m_renderer;
+    FlutterViewManager m_viewManager;
+    FlutterPlatformChannel m_platformChannel;
+    FlutterEngineBaton m_baton;
+
+    QtWindow* m_mainWindow = nullptr;
+    bool m_failed = false;
+    bool m_stopping = false;
+    bool m_stopped = false;
+};

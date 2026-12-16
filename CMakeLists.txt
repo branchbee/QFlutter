@@ -49,17 +49,31 @@ endif()
 
 add_executable(qflutter
   src/main.cpp
+  src/QFlutterApplication.cpp
+  src/FlutterEngineManager.cpp
+  src/FlutterViewManager.cpp
+  src/QtWindowManager.cpp
+  src/FlutterRenderer.cpp
+  src/FlutterTaskRunner.cpp
+  src/FlutterPlatformChannel.cpp
   src/QtWindow.cpp
-  src/FlutterContext.cpp
-  src/log/log.h
   src/log/log.cpp
+  include/QFlutterApplication.h
+  include/FlutterEngineManager.h
+  include/FlutterViewManager.h
+  include/QtWindowManager.h
+  include/FlutterRenderer.h
+  include/FlutterTaskRunner.h
+  include/FlutterPlatformChannel.h
+  include/QtWindow.h
+  include/log/log.h
 )
 
 set_target_properties(qflutter PROPERTIES OUTPUT_NAME "QFlutter")
 
 target_include_directories(qflutter PRIVATE
   "${FLUTTER_EMBEDDER_INCLUDE_DIR}"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 
 target_compile_definitions(qflutter PRIVATE

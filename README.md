@@ -26,6 +26,55 @@
 - One Flutter Engine drives multiple native windows via `FlutterEngineAddView` / `FlutterEngineRemoveView` and a `FlutterCompositor`; every window has its own `FlutterView`, input events and DPI;
 - Engine library, ICU data and `flutter_assets` are copied beside the executable at build time and auto-detected at startup.
 
+## 架构 / Architecture
+
+```
+QFlutterApplication        应用入口、全局配置、生命周期
+        │
+FlutterEngineManager       Engine 创建、运行、停止、资源管理
+        │
+┌───────────────────────┬────────────────────────┐
+FlutterViewManager       QtWindowManager
+View ID、添加、删除、映射   窗口创建、关闭、激活
+├───────────────────────┼────────────────────────┤
+FlutterRenderer          FlutterTaskRunner
+OpenGL、Compositor、FBO   Platform Thread、VSync、任务队列
+└───────────────────────┴────────────────────────┘
+FlutterPlatformChannel     MethodChannel、EventChannel、消息编解码
+```
+
+**中文**
+
+按职责拆分为逻辑模块（同一可执行文件内，各自独立的 `.h/.cpp`）：
+
+| 模块 | 职责 |
+|---|---|
+| `QFlutterApplication` | 应用入口与组装根：解析 `--assets` / `--icu` 配置、创建主窗口、在窗口 expose 后启动引擎、关闭时停止并释放资源 |
+| `FlutterEngineManager` | 持有 `FlutterEngine` 句柄，负责两阶段启动与关闭，并统一提供发送窗口指标、焦点、指针事件和平台消息响应的接口 |
+| `FlutterViewManager` | 维护视图表（`viewId -> QtWindow`）、分配 `viewId`、调用 `FlutterEngineAddView` / `FlutterEngineRemoveView`，按视图派发事件 |
+| `QtWindowManager` | 创建 / 显示 / 激活 / 销毁原生 `QtWindow`，提供缩放、最小尺寸、居中操作 |
+| `FlutterRenderer` | 管理共享 OpenGL 上下文与离屏表面，实现 `FlutterCompositor`：FBO backing store 创建/回收、`present_view` blit 与 `swapBuffers` |
+| `FlutterTaskRunner` | 用 Qt 事件循环驱动平台任务队列，并把 vsync baton 投递回 GUI 线程调用 `FlutterEngineOnVsync` |
+| `FlutterPlatformChannel` | 实现平台通道：StandardMethodCodec 精简编解码、消息分发与响应，当前注册 `qflutter/window` 方法通道（编解码/分发层可复用于 EventChannel） |
+
+模块通过 `FlutterEngineBaton`（传给 `FlutterEngineInitialize` 的 `user_data`）把引擎回调路由到对应模块。
+
+**English**
+
+The host is split into logical modules (separate `.h/.cpp` files in one executable):
+
+| Module | Responsibility |
+|---|---|
+| `QFlutterApplication` | Entry point and composition root: parses `--assets` / `--icu`, creates the main window, starts the engine once exposed, stops and releases resources on exit |
+| `FlutterEngineManager` | Owns the `FlutterEngine` handle, performs two-phase start/stop, and is the single entry point for metrics, focus, pointer events and platform message responses |
+| `FlutterViewManager` | Keeps the view table (`viewId -> QtWindow`), allocates view ids, calls `FlutterEngineAddView` / `FlutterEngineRemoveView` and routes per-view events |
+| `QtWindowManager` | Creates / shows / activates / destroys native `QtWindow`s and provides resize, minimum-size and center operations |
+| `FlutterRenderer` | Owns the shared OpenGL contexts and offscreen surfaces and implements the `FlutterCompositor`: FBO backing store create/collect, `present_view` blit and `swapBuffers` |
+| `FlutterTaskRunner` | Drives the platform task queue from the Qt event loop and marshals vsync batons back to the GUI thread for `FlutterEngineOnVsync` |
+| `FlutterPlatformChannel` | Implements platform channels: minimal StandardMethodCodec encode/decode, message dispatch and replies; currently registers the `qflutter/window` MethodChannel (codec/dispatch layer is reusable for EventChannels) |
+
+Engine callbacks are routed to the owning module through `FlutterEngineBaton` (the `user_data` passed to `FlutterEngineInitialize`).
+
 ## 多窗口方案 / Multi-window design
 
 ![QFlutter multi-window](docs/screenshot_multi_window.png)
@@ -33,7 +82,7 @@
 **中文**
 
 - **单引擎多视图**：主窗口使用引擎的隐式视图 `0`，副窗口通过 `FlutterEngineAddView` 分配新 `viewId` 注册视图，关闭时调用 `FlutterEngineRemoveView` 移除。
-- **viewId 作为关联键**：每个 `QtWindow` 持有自己的 `viewId`，`FlutterContext` 维护 `viewId -> QtWindow` 的视图表；窗口尺寸/DPI、指针、焦点事件都带上对应 `viewId` 发给引擎。
+- **viewId 作为关联键**：每个 `QtWindow` 持有自己的 `viewId`，`FlutterViewManager` 维护 `viewId -> QtWindow` 的视图表；窗口尺寸/DPI、指针、焦点事件都带上对应 `viewId` 发给引擎。
 - **合成渲染**：使用 `FlutterCompositor` 为每个视图创建 OpenGL FBO backing store；`present_view_callback` 按 `view_id` 找到对应窗口，`makeCurrent` 后把视图画面 blit 到窗口默认帧缓冲并 `swapBuffers`，再切回离屏上下文。
 - **Dart 侧页面**：`runWidget` + `ViewCollection` 遍历 `PlatformDispatcher.views`，每个 `FlutterView` 用 `View(key: ValueKey(viewId), view: view)` 包裹一棵独立页面树（示例中主窗口为紫色简洁布局，副窗口为橙色卡片布局，便于区分）。
 - **插件操作**：`qflutter_window` 的 `openWindow` / `closeWindow` 创建、关闭副窗口；`getSize` / `setSize` / `setMinSize` / `center` 支持 `viewId` 指定目标窗口。关闭副窗口会移除对应视图并销毁窗口，关闭主窗口会停止引擎并清理所有副窗口。
@@ -54,7 +103,7 @@ ViewCollection(
 **English**
 
 - **One engine, many views**: the main window uses the engine's implicit view `0`; each secondary window registers a new view through `FlutterEngineAddView` with a fresh view id and is removed with `FlutterEngineRemoveView`.
-- **`viewId` is the join key**: every `QtWindow` stores its own view id and `FlutterContext` keeps a `viewId -> QtWindow` table; metrics/DPI, pointer and focus events all carry that view id back to the engine.
+- **`viewId` is the join key**: every `QtWindow` stores its own view id and `FlutterViewManager` keeps a `viewId -> QtWindow` table; metrics/DPI, pointer and focus events all carry that view id back to the engine.
 - **Compositing**: a `FlutterCompositor` creates an OpenGL FBO backing store per view; `present_view_callback` looks up the window by `view_id`, calls `makeCurrent`, blits the view's layers into the window's default framebuffer, swaps buffers and restores the offscreen context.
 - **Dart pages**: `runWidget` + `ViewCollection` iterates `PlatformDispatcher.views` and wraps each `FlutterView` in a `View(key: ValueKey(viewId), view: view, ...)` with its own widget tree (the demo uses a plain purple layout for the main window and an orange card layout for secondary windows so they are easy to tell apart).
 - **Plugin**: `qflutter_window` exposes `openWindow` / `closeWindow` and accepts `viewId` in `getSize` / `setSize` / `setMinSize` / `center`. Closing a secondary window removes its view and destroys the window; closing the main window stops the engine and cleans up all secondary windows.
@@ -63,12 +112,29 @@ ViewCollection(
 
 ```
 QFlutter/
-├── src/
-│   ├── main.cpp               # 应用入口与参数/资源路径探测 (entry & asset lookup)
-│   ├── QtWindow.h/.cpp        # QWindow 子类：事件与指针输入 (window & input)
-│   ├── log/
-│   │   └── log.h/.cpp         # 日志模块：logD/logI/logW/logE + 统一前缀 (logging)
-│   └── FlutterContext.h/.cpp  # 引擎上下文、多视图合成与 GL 上下文 (embedder context & compositor)
+├── include/                         # 公共头文件 (public headers)
+│   ├── QFlutterApplication.h        # 应用入口、全局配置、生命周期 (application & lifecycle)
+│   ├── FlutterEngineManager.h       # 引擎创建、运行、停止、资源管理 (engine lifecycle)
+│   ├── FlutterViewManager.h         # View ID、添加/删除、视图窗口映射 (view registry)
+│   ├── QtWindowManager.h            # 窗口创建、关闭、激活与几何操作 (window management)
+│   ├── FlutterRenderer.h            # OpenGL、Compositor、FBO (renderer & compositor)
+│   ├── FlutterTaskRunner.h          # Platform Thread、VSync、任务队列 (task runner)
+│   ├── FlutterPlatformChannel.h     # MethodChannel、消息编解码 (platform channel)
+│   ├── QtWindow.h                   # QWindow 子类：事件与指针输入 (window & input)
+│   └── log/
+│       └── log.h                    # 日志模块接口：logD/logI/logW/logE (logging API)
+├── src/                             # 源码实现 (implementations)
+│   ├── main.cpp                     # 入口：创建 QGuiApplication 与 QFlutterApplication
+│   ├── QFlutterApplication.cpp
+│   ├── FlutterEngineManager.cpp
+│   ├── FlutterViewManager.cpp
+│   ├── QtWindowManager.cpp
+│   ├── FlutterRenderer.cpp
+│   ├── FlutterTaskRunner.cpp
+│   ├── FlutterPlatformChannel.cpp
+│   ├── QtWindow.cpp
+│   └── log/
+│       └── log.cpp                  # 日志模块实现 (logging implementation)
 ├── flutter_app/               # Flutter 示例工程 (demo Flutter app)
 ├── plugins/qflutter_window/   # 窗口大小控制插件 (window size plugin)
 ├── flutter_embedder_sdk/      # embedder.h / flutter_engine.dll / icudtl.dat
@@ -153,7 +219,8 @@ QFlutter/
 - 鼠标移动、悬停、按下、松开、滚轮事件
 - 自动复制与探测引擎库、ICU、Flutter 资源
 - 单引擎多窗口：`FlutterEngineAddView` / `FlutterEngineRemoveView` + OpenGL `FlutterCompositor`，支持创建/关闭副窗口、窗口间独立渲染与输入
-- 日志模块 `src/log/log.h`：提供 `logD` / `logI` / `logW` / `logE` 函数（分别对应 `qDebug` / `qInfo` / `qWarning` / `qCritical`），统一输出 `[QFlutter][scope] ...`（scope：`app` / `engine` / `view` / `window` / `render` / `platform`），记录引擎生命周期、视图添加/移除、窗口事件与平台通道调用
+- 模块化架构：`QFlutterApplication` / `FlutterEngineManager` / `FlutterViewManager` / `QtWindowManager` / `FlutterRenderer` / `FlutterTaskRunner` / `FlutterPlatformChannel`
+- 日志模块 `include/log/log.h`：提供 `logD` / `logI` / `logW` / `logE` 函数（分别对应 `qDebug` / `qInfo` / `qWarning` / `qCritical`），统一输出 `[QFlutter][scope] ...`（scope：`app` / `engine` / `view` / `window` / `render` / `platform`），记录引擎生命周期、视图添加/移除、窗口事件与平台通道调用
 - 平台通道示例插件 `qflutter_window`：`getSize` / `setSize` / `setMinSize` / `center`（可指定 `viewId`）、`openWindow` / `closeWindow`
 
 **未完成 (Not yet implemented)**

@@ -4,6 +4,7 @@
 #include <QScreen>
 #include <QCursor>
 #include <QEvent>
+#include <QtMath>
 #include <chrono>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -56,6 +57,21 @@ QtWindow::QtWindow(QWindow* parent) : QWindow(parent) {
         emit metricsChanged();
     });
     logD(kWindow) << "created native window (OpenGL 3.2 core)" << title();
+}
+
+QSize QtWindow::physicalPixelSize() const {
+#ifdef Q_OS_WIN
+    if (HWND hwnd = reinterpret_cast<HWND>(winId())) {
+        RECT rc{};
+        if (::GetClientRect(hwnd, &rc)) {
+            const int w = rc.right - rc.left;
+            const int h = rc.bottom - rc.top;
+            if (w > 0 && h > 0) return QSize(w, h);
+        }
+    }
+#endif
+    const qreal dpr = devicePixelRatio();
+    return QSize(qRound(width() * dpr), qRound(height() * dpr));
 }
 
 bool QtWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {

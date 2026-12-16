@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QSize>
 #include <QWindow>
 #include <QExposeEvent>
 #include <QResizeEvent>
@@ -16,6 +17,9 @@ public:
     /// Flutter view id this native window is bound to (-1 until attached).
     qint64 viewId() const { return m_viewId; }
     void setViewId(qint64 viewId) { m_viewId = viewId; }
+
+    /// Client area size in physical pixels (matches the OpenGL framebuffer).
+    QSize physicalPixelSize() const;
 
 signals:
     void metricsChanged();

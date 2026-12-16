@@ -42,8 +42,9 @@ implicit view (main window, id 0). `openWindow` returns the new view id.
 
 ## 原生实现 / Native implementation
 
-通道由 QFlutter 宿主的 `FlutterContext` 通过 Embedder API 的
-`FlutterProjectArgs.platform_message_callback` 实现，支持的方法：
+通道由 QFlutter 宿主的 `FlutterPlatformChannel` 通过 Embedder API 的
+`FlutterProjectArgs.platform_message_callback` 实现（消息编解码与分发在该模块内，
+窗口与视图操作分别委托给 `QtWindowManager` 和 `FlutterViewManager`），支持的方法：
 
 | Method | Arguments | Result |
 |---|---|---|

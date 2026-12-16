@@ -1,0 +1,358 @@
+#include "FlutterRenderer.h"
+#include "FlutterEngineManager.h"
+#include "FlutterViewManager.h"
+#include "QtWindow.h"
+#include "log/log.h"
+
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
+#include <QOpenGLExtraFunctions>
+#include <QSize>
+#include <QSurfaceFormat>
+#include <QWindow>
+
+#include <cmath>
+
+using namespace QFlutterLog;
+
+thread_local QOpenGLContext* FlutterRenderer::s_renderContext = nullptr;
+thread_local QOpenGLContext* FlutterRenderer::s_resourceContext = nullptr;
+
+FlutterRenderer::FlutterRenderer() {
+    m_compositor = {};
+    m_compositor.struct_size = sizeof(FlutterCompositor);
+    m_compositor.user_data = this;
+    m_compositor.create_backing_store_callback = &FlutterRenderer::createBackingStoreCallback;
+    m_compositor.collect_backing_store_callback = &FlutterRenderer::collectBackingStoreCallback;
+    m_compositor.present_view_callback = &FlutterRenderer::presentViewCallback;
+    m_compositor.avoid_backing_store_cache = false;
+}
+
+FlutterRenderer::~FlutterRenderer() {
+    shutdown();
+}
+
+bool FlutterRenderer::initialize(QWindow* mainWindow) {
+    if (!mainWindow) return false;
+    if (m_shareContext && m_resourceSurface && m_renderSurface) return true;
+
+    const QSurfaceFormat format = mainWindow->requestedFormat();
+
+    // Create a root context on the GUI thread; render/resource threads create
+    // contexts in the same share group.
+    m_shareContext = new QOpenGLContext();
+    m_shareContext->setFormat(format);
+    if (!m_shareContext->create() || !m_shareContext->makeCurrent(mainWindow)) {
+        logW(kRender) << "failed to create OpenGL share context";
+        shutdown();
+        return false;
+    }
+    m_shareContext->doneCurrent();
+    logD(kRender) << "created shared OpenGL context";
+
+    m_resourceSurface = createOffscreenSurface(format);
+    if (!m_resourceSurface) {
+        logW(kRender) << "failed to create offscreen surface for resource context";
+        shutdown();
+        return false;
+    }
+    m_renderSurface = createOffscreenSurface(format);
+    if (!m_renderSurface) {
+        logW(kRender) << "failed to create offscreen surface for render context";
+        shutdown();
+        return false;
+    }
+    logD(kRender) << "offscreen surfaces ready (resource + render)";
+    return true;
+}
+
+void FlutterRenderer::shutdown() {
+    delete m_renderSurface;
+    m_renderSurface = nullptr;
+    delete m_resourceSurface;
+    m_resourceSurface = nullptr;
+    if (m_shareContext) {
+        m_shareContext->doneCurrent();
+        delete m_shareContext;
+        m_shareContext = nullptr;
+    }
+}
+
+FlutterRendererConfig FlutterRenderer::rendererConfig() const {
+    FlutterRendererConfig config{};
+    config.type = kOpenGL;
+    config.open_gl.struct_size = sizeof(FlutterOpenGLRendererConfig);
+    config.open_gl.make_current = &FlutterRenderer::makeCurrentCallback;
+    config.open_gl.clear_current = &FlutterRenderer::clearCurrentCallback;
+    config.open_gl.present = &FlutterRenderer::presentCallback;
+    config.open_gl.fbo_callback = &FlutterRenderer::fboCallback;
+    config.open_gl.make_resource_current = &FlutterRenderer::makeResourceCurrentCallback;
+    config.open_gl.gl_proc_resolver = &FlutterRenderer::resolveGLCallback;
+    return config;
+}
+
+QOffscreenSurface* FlutterRenderer::createOffscreenSurface(const QSurfaceFormat& format) const {
+    auto* surface = new QOffscreenSurface();
+    surface->setFormat(format);
+    surface->create();
+    if (!surface->isValid()) {
+        delete surface;
+        return nullptr;
+    }
+    return surface;
+}
+
+QOpenGLContext* FlutterRenderer::createSharedContext() const {
+    auto* ctx = new QOpenGLContext();
+    ctx->setFormat(m_shareContext->format());
+    ctx->setShareContext(m_shareContext);
+    if (!ctx->create()) {
+        delete ctx;
+        return nullptr;
+    }
+    return ctx;
+}
+
+bool FlutterRenderer::makeCurrent() {
+    if (!s_renderContext) {
+        s_renderContext = createSharedContext();
+        if (!s_renderContext) return false;
+    }
+    QSurface* surface = m_renderSurface
+                            ? static_cast<QSurface*>(m_renderSurface)
+                            : (m_resourceSurface ? static_cast<QSurface*>(m_resourceSurface)
+                                                 : nullptr);
+    if (!surface) return false;
+    return s_renderContext->makeCurrent(surface);
+}
+
+bool FlutterRenderer::makeResourceCurrent() {
+    if (!m_resourceSurface || !m_shareContext) return false;
+    if (!s_resourceContext) {
+        s_resourceContext = createSharedContext();
+        if (!s_resourceContext) return false;
+    }
+    return s_resourceContext->makeCurrent(m_resourceSurface);
+}
+
+bool FlutterRenderer::makeCurrentCallback(void* userData) {
+    auto* baton = static_cast<FlutterEngineBaton*>(userData);
+    FlutterRenderer* self = baton ? baton->renderer : nullptr;
+    return self && self->makeCurrent();
+}
+
+bool FlutterRenderer::clearCurrentCallback(void* userData) {
+    Q_UNUSED(userData);
+    if (auto* ctx = QOpenGLContext::currentContext()) ctx->doneCurrent();
+    return true;
+}
+
+bool FlutterRenderer::presentCallback(void* userData) {
+    Q_UNUSED(userData);
+    // With a FlutterCompositor the engine hands finished frames back through
+    // present_view_callback(); the renderer's present hook does not swap window
+    // buffers, but the embedder ABI still requires one of present /
+    // present_with_info to be set.
+    return true;
+}
+
+uint32_t FlutterRenderer::fboCallback(void* userData) {
+    Q_UNUSED(userData);
+    // Backing stores are created by the compositor; the default target is the
+    // root surface (unused while a compositor is installed).
+    return 0;
+}
+
+bool FlutterRenderer::makeResourceCurrentCallback(void* userData) {
+    auto* baton = static_cast<FlutterEngineBaton*>(userData);
+    FlutterRenderer* self = baton ? baton->renderer : nullptr;
+    return self && self->makeResourceCurrent();
+}
+
+void* FlutterRenderer::resolveGLCallback(void* userData, const char* name) {
+    Q_UNUSED(userData);
+    auto* ctx = QOpenGLContext::currentContext();
+    if (!ctx || !name) return nullptr;
+    return reinterpret_cast<void*>(ctx->getProcAddress(QByteArray(name)));
+}
+
+// --- Compositor -------------------------------------------------------------
+
+bool FlutterRenderer::createBackingStoreCallback(const FlutterBackingStoreConfig* config,
+                                                 FlutterBackingStore* out,
+                                                 void* userData) {
+    Q_UNUSED(userData);
+    if (!config || !out) return false;
+    QOpenGLContext* ctx = QOpenGLContext::currentContext();
+    if (!ctx) return false;
+    QOpenGLExtraFunctions* gl = ctx->extraFunctions();
+    if (!gl) return false;
+
+    const int width = static_cast<int>(config->size.width);
+    const int height = static_cast<int>(config->size.height);
+    if (width <= 0 || height <= 0) return false;
+
+    GLuint texture = 0;
+    GLuint fbo = 0;
+    GLuint depthStencil = 0;
+
+    gl->glGenTextures(1, &texture);
+    gl->glBindTexture(GL_TEXTURE_2D, texture);
+    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA,
+                     GL_UNSIGNED_BYTE, nullptr);
+    gl->glBindTexture(GL_TEXTURE_2D, 0);
+
+    gl->glGenFramebuffers(1, &fbo);
+    gl->glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    gl->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                               GL_TEXTURE_2D, texture, 0);
+
+    gl->glGenRenderbuffers(1, &depthStencil);
+    gl->glBindRenderbuffer(GL_RENDERBUFFER, depthStencil);
+    gl->glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
+    gl->glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                                  GL_RENDERBUFFER, depthStencil);
+    gl->glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT,
+                                  GL_RENDERBUFFER, depthStencil);
+
+    const GLenum status = gl->glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    gl->glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        if (fbo) gl->glDeleteFramebuffers(1, &fbo);
+        if (texture) gl->glDeleteTextures(1, &texture);
+        if (depthStencil) gl->glDeleteRenderbuffers(1, &depthStencil);
+        logW(kRender) << "compositor backing store FBO incomplete, size"
+                      << width << "x" << height << "status" << Qt::hex << status;
+        return false;
+    }
+
+    auto* store = new BackingStore{fbo, texture, depthStencil, width, height};
+    *out = FlutterBackingStore{};
+    out->struct_size = sizeof(FlutterBackingStore);
+    out->type = kFlutterBackingStoreTypeOpenGL;
+    out->user_data = store;
+    out->open_gl.type = kFlutterOpenGLTargetTypeFramebuffer;
+    out->open_gl.framebuffer.target = GL_RGBA8;
+    out->open_gl.framebuffer.name = fbo;
+    out->open_gl.framebuffer.user_data = store;
+    // Actual cleanup happens in collectBackingStore(), matching the ABI
+    // contract: the destruction callback is a no-op placeholder.
+    out->open_gl.framebuffer.destruction_callback = [](void*) {};
+    return true;
+}
+
+bool FlutterRenderer::collectBackingStoreCallback(const FlutterBackingStore* renderer,
+                                                  void* userData) {
+    Q_UNUSED(userData);
+    if (!renderer) return true;
+    if (renderer->type != kFlutterBackingStoreTypeOpenGL ||
+        renderer->open_gl.type != kFlutterOpenGLTargetTypeFramebuffer) {
+        return true;
+    }
+    auto* store = static_cast<BackingStore*>(renderer->open_gl.framebuffer.user_data);
+    if (!store) return true;
+    if (QOpenGLContext* ctx = QOpenGLContext::currentContext()) {
+        if (QOpenGLExtraFunctions* gl = ctx->extraFunctions()) {
+            if (store->fbo) gl->glDeleteFramebuffers(1, &store->fbo);
+            if (store->texture) gl->glDeleteTextures(1, &store->texture);
+            if (store->depthStencil) gl->glDeleteRenderbuffers(1, &store->depthStencil);
+        }
+    }
+    delete store;
+    return true;
+}
+
+bool FlutterRenderer::presentViewCallback(const FlutterPresentViewInfo* info) {
+    if (!info) return false;
+    auto* self = static_cast<FlutterRenderer*>(info->user_data);
+    return self && self->presentView(info);
+}
+
+bool FlutterRenderer::presentView(const FlutterPresentViewInfo* info) {
+    if (!info) return false;
+    QOpenGLContext* ctx = QOpenGLContext::currentContext();
+    if (!ctx) {
+        logW(kRender) << "present_view: no current OpenGL context";
+        return false;
+    }
+    if (!m_views) return true;
+
+    bool ok = true;
+    // Keep the view table locked while presenting so the window cannot be
+    // destroyed by the GUI thread until we are done using its surface.
+    const bool found = m_views->withViewWindow(info->view_id, [&](QtWindow* win) {
+        if (!win->isVisible() || !win->isExposed()) return;
+
+        if (!ctx->makeCurrent(win)) {
+            logW(kRender) << "present_view: makeCurrent failed for view" << info->view_id;
+            ok = false;
+            return;
+        }
+        QOpenGLExtraFunctions* gl = ctx->extraFunctions();
+        if (!gl) {
+            logW(kRender) << "present_view: no OpenGL functions for view" << info->view_id;
+            if (m_renderSurface) ctx->makeCurrent(m_renderSurface);
+            ok = false;
+            return;
+        }
+
+        const QSize physical = win->physicalPixelSize();
+        if (physical.isEmpty()) {
+            logD(kRender) << "present_view: empty surface for view" << info->view_id;
+            if (m_renderSurface) ctx->makeCurrent(m_renderSurface);
+            return;
+        }
+
+        gl->glDisable(GL_SCISSOR_TEST);
+        gl->glViewport(0, 0, physical.width(), physical.height());
+        gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        gl->glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        gl->glClear(GL_COLOR_BUFFER_BIT);
+
+        for (size_t i = 0; i < info->layers_count; ++i) {
+            const FlutterLayer* layer = info->layers ? info->layers[i] : nullptr;
+            if (!layer || layer->type != kFlutterLayerContentTypeBackingStore ||
+                !layer->backing_store) {
+                continue;
+            }
+            const FlutterBackingStore* backing = layer->backing_store;
+            if (backing->type != kFlutterBackingStoreTypeOpenGL ||
+                backing->open_gl.type != kFlutterOpenGLTargetTypeFramebuffer) {
+                continue;
+            }
+            auto* store = static_cast<BackingStore*>(
+                backing->open_gl.framebuffer.user_data);
+            if (!store) continue;
+
+            const GLint dstX0 = static_cast<GLint>(std::lround(layer->offset.x));
+            const GLint dstY0 = static_cast<GLint>(std::lround(layer->offset.y));
+            const GLint dstX1 = dstX0 + static_cast<GLint>(std::lround(layer->size.width));
+            const GLint dstY1 = dstY0 + static_cast<GLint>(std::lround(layer->size.height));
+
+            gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, store->fbo);
+            gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            gl->glBlitFramebuffer(0, 0, store->width, store->height,
+                                  dstX0, dstY0, dstX1, dstY1,
+                                  GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        }
+        gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+        ctx->swapBuffers(win);
+        // Restore the engine's offscreen surface for the next view / frame.
+        if (m_renderSurface) ctx->makeCurrent(m_renderSurface);
+    });
+
+    if (!found) {
+        logD(kRender) << "present_view: ignoring frame for unknown or removing view"
+                      << info->view_id;
+        return true;  // frame for a view that is already gone or being removed
+    }
+    return ok;
+}
