@@ -1,5 +1,5 @@
 #include "QtWindow.h"
-#include "FlutterEngineHost.h"
+#include "FlutterContext.h"
 
 #include <QGuiApplication>
 #include <QTimer>
@@ -81,11 +81,11 @@ int main(int argc, char** argv) {
     QtWindow window;
     window.show();
 
-    auto* host = new FlutterEngineHost(&window, &app);
+    auto* context = new FlutterContext(&window, &app);
     bool failed = false;
     auto startEngine = [&] {
-        if (failed || host->isRunning() || !window.isExposed()) return;
-        if (!host->start(assets, icu)) {
+        if (failed || context->isRunning() || !window.isExposed()) return;
+        if (!context->start(assets, icu)) {
             failed = true;
             qCritical() << "Unable to start Flutter Engine.";
             QCoreApplication::exit(1);
@@ -93,13 +93,13 @@ int main(int argc, char** argv) {
     };
     QObject::connect(&window, &QWindow::visibleChanged, &app, startEngine);
     QObject::connect(&window, &QtWindow::metricsChanged, &app, startEngine);
-    QObject::connect(&window, &QtWindow::windowClosing, &app, [host] { host->stop(); });
+    QObject::connect(&window, &QtWindow::windowClosing, &app, [context] { context->stop(); });
     window.setVisible(true);
 
     // Some window systems expose the window after the first event-loop turn.
     QTimer::singleShot(0, &app, startEngine);
 
     const int rc = app.exec();
-    host->stop();
+    context->stop();
     return rc;
 }

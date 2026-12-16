@@ -31,8 +31,9 @@ QFlutter/
 ├── src/
 │   ├── main.cpp               # 应用入口与参数/资源路径探测 (entry & asset lookup)
 │   ├── QtWindow.h/.cpp        # QWindow 子类：事件与指针输入 (window & input)
-│   └── FlutterEngineHost.h/.cpp  # Embedder 引擎宿主与 GL 上下文 (embedder host)
+│   └── FlutterContext.h/.cpp   # Embedder 引擎上下文与 GL 上下文 (embedder context)
 ├── flutter_app/               # Flutter 示例工程 (demo Flutter app)
+├── plugins/qflutter_window/   # 窗口大小控制插件 (window size plugin)
 ├── flutter_embedder_sdk/      # embedder.h / flutter_engine.dll / icudtl.dat
 ├── docs/screenshot.png        # 运行截图 (screenshot)
 └── CMakeLists.txt
@@ -112,6 +113,7 @@ QFlutter/
 - Flutter 视图铺满窗口，支持 DPI 变化
 - 鼠标移动、悬停、按下、松开、滚轮事件
 - 自动复制与探测引擎库、ICU、Flutter 资源
+- 平台通道示例插件 `qflutter_window`：`getSize` / `setSize` / `setMinSize` / `center`
 
 **未完成 (Not yet implemented)**
 

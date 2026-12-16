@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:qflutter_window/qflutter_window.dart';
 
 void main() {
   runApp(const MyApp());
@@ -55,6 +56,36 @@ class MyHomePage extends StatefulWidget {
 
 class _MyHomePageState extends State<MyHomePage> {
   int _counter = 0;
+  Size? _windowSize;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshWindowSize();
+  }
+
+  Future<void> _refreshWindowSize() async {
+    try {
+      final size = await QFlutterWindow.getSize();
+      if (!mounted) return;
+      setState(() => _windowSize = size);
+    } on QFlutterWindowException {
+      // The window plugin is optional when running on another host.
+    }
+  }
+
+  Future<void> _resizeWindow(double width, double height) async {
+    try {
+      final applied = await QFlutterWindow.setSize(width, height);
+      if (!mounted) return;
+      setState(() => _windowSize = applied);
+    } on QFlutterWindowException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    }
+  }
 
   void _incrementCounter() {
     setState(() {
@@ -108,6 +139,33 @@ class _MyHomePageState extends State<MyHomePage> {
             Text(
               '$_counter',
               style: Theme.of(context).textTheme.headlineMedium,
+            ),
+            const SizedBox(height: 24),
+            Text(
+              _windowSize == null
+                  ? 'Window plugin ready'
+                  : 'Window size: ${_windowSize!.width.round()} × ${_windowSize!.height.round()}',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                FilledButton.tonal(
+                  onPressed: () => _resizeWindow(900, 600),
+                  child: const Text('900 × 600'),
+                ),
+                FilledButton.tonal(
+                  onPressed: () => _resizeWindow(1280, 800),
+                  child: const Text('1280 × 800'),
+                ),
+                OutlinedButton(
+                  onPressed: () => QFlutterWindow.center(),
+                  child: const Text('居中 Center'),
+                ),
+              ],
             ),
           ],
         ),

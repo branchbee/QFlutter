@@ -6,11 +6,11 @@
 
 class QtWindow;
 
-class FlutterEngineHost final : public QObject {
+class FlutterContext final : public QObject {
     Q_OBJECT
 public:
-    explicit FlutterEngineHost(QtWindow* window, QObject* parent = nullptr);
-    ~FlutterEngineHost() override;
+    explicit FlutterContext(QtWindow* window, QObject* parent = nullptr);
+    ~FlutterContext() override;
 
     bool start(const QString& assetsDirectory, const QString& icuDataPath);
     void stop();

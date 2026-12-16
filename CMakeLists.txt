@@ -50,7 +50,7 @@ endif()
 add_executable(qflutter
   src/main.cpp
   src/QtWindow.cpp
-  src/FlutterEngineHost.cpp
+  src/FlutterContext.cpp
 )
 
 set_target_properties(qflutter PROPERTIES OUTPUT_NAME "QFlutter")
@@ -103,11 +103,15 @@ if(EXISTS "${QFLUTTER_FLUTTER_ASSETS_DIR}")
   else()
     set(_copy_assets_if_changed copy_directory)
   endif()
-  add_custom_command(TARGET qflutter POST_BUILD
+  # Sync on every build so a Dart-only rebuild (flutter build bundle) also
+  # reaches the runtime directory even when the C++ target did not relink.
+  add_custom_target(qflutter_sync_assets ALL
     COMMAND ${CMAKE_COMMAND} -E ${_copy_assets_if_changed}
             "${QFLUTTER_FLUTTER_ASSETS_DIR}"
             "$<TARGET_FILE_DIR:qflutter>/flutter_assets"
-    COMMENT "Copying Flutter assets to the runtime directory"
+    DEPENDS qflutter
+    COMMENT "Syncing Flutter assets to the runtime directory"
+    VERBATIM
   )
 else()
   message(WARNING
