@@ -190,8 +190,64 @@ foreach(_file IN LISTS _qflutter_runtime_files)
   )
 endforeach()
 
-set(QFLUTTER_FLUTTER_ASSETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter_app/build/flutter_assets")
-if(EXISTS "${QFLUTTER_FLUTTER_ASSETS_DIR}")
+# --- Flutter bundle (pre-build) ----------------------------------------------
+# Run `flutter build bundle` in flutter_app before syncing assets, so a normal
+# `cmake --build` also recompiles Dart code (flutter_assets/kernel_blob.bin)
+# instead of requiring a manual build first. The command only re-runs when
+# pubspec.yaml or a Dart source under lib/ changes (stamp file).
+option(QFLUTTER_BUILD_BUNDLE "Run 'flutter build bundle' during the build" ON)
+set(QFLUTTER_APP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter_app")
+set(FLUTTER_EXECUTABLE "" CACHE FILEPATH "Path to the flutter executable")
+if(NOT FLUTTER_EXECUTABLE OR NOT EXISTS "${FLUTTER_EXECUTABLE}")
+  find_program(_qflutter_flutter_program NAMES flutter flutter.bat
+    HINTS "$ENV{FLUTTER_ROOT}/bin" "$ENV{FLUTTER_HOME}/bin" "$ENV{FLUTTER_SDK}/bin"
+  )
+  if(_qflutter_flutter_program)
+    set(FLUTTER_EXECUTABLE "${_qflutter_flutter_program}"
+      CACHE FILEPATH "Path to the flutter executable" FORCE
+    )
+  endif()
+endif()
+message(STATUS "FLUTTER_EXECUTABLE = ${FLUTTER_EXECUTABLE}")
+
+set(_qflutter_bundle_target "")
+if(QFLUTTER_BUILD_BUNDLE AND FLUTTER_EXECUTABLE AND EXISTS "${QFLUTTER_APP_DIR}/pubspec.yaml")
+  file(GLOB_RECURSE _qflutter_dart_sources CONFIGURE_DEPENDS
+    "${QFLUTTER_APP_DIR}/lib/*.dart"
+  )
+  set(_qflutter_bundle_inputs "${QFLUTTER_APP_DIR}/pubspec.yaml" ${_qflutter_dart_sources})
+  # Include optional config/asset inputs if present.
+  foreach(_extra IN ITEMS pubspec.lock analysis_options.yaml)
+    if(EXISTS "${QFLUTTER_APP_DIR}/${_extra}")
+      list(APPEND _qflutter_bundle_inputs "${QFLUTTER_APP_DIR}/${_extra}")
+    endif()
+  endforeach()
+  if(EXISTS "${QFLUTTER_APP_DIR}/assets")
+    file(GLOB_RECURSE _qflutter_asset_files CONFIGURE_DEPENDS
+      "${QFLUTTER_APP_DIR}/assets/*")
+    list(APPEND _qflutter_bundle_inputs ${_qflutter_asset_files})
+  endif()
+
+  set(QFLUTTER_BUNDLE_STAMP "${CMAKE_CURRENT_BINARY_DIR}/flutter_bundle.stamp")
+  add_custom_command(
+    OUTPUT "${QFLUTTER_BUNDLE_STAMP}"
+    COMMAND "${FLUTTER_EXECUTABLE}" build bundle
+    COMMAND ${CMAKE_COMMAND} -E touch "${QFLUTTER_BUNDLE_STAMP}"
+    WORKING_DIRECTORY "${QFLUTTER_APP_DIR}"
+    DEPENDS ${_qflutter_bundle_inputs}
+    COMMENT "Building Flutter bundle (flutter build bundle)"
+    VERBATIM
+  )
+  add_custom_target(qflutter_bundle DEPENDS "${QFLUTTER_BUNDLE_STAMP}")
+  set(_qflutter_bundle_target qflutter_bundle)
+elseif(QFLUTTER_BUILD_BUNDLE AND NOT FLUTTER_EXECUTABLE)
+  message(WARNING
+    "flutter executable not found; skipping automatic 'flutter build bundle'. "
+    "Set -DFLUTTER_EXECUTABLE=<path to flutter> or run it manually in flutter_app/")
+endif()
+
+set(QFLUTTER_FLUTTER_ASSETS_DIR "${QFLUTTER_APP_DIR}/build/flutter_assets")
+if(EXISTS "${QFLUTTER_FLUTTER_ASSETS_DIR}" OR _qflutter_bundle_target)
   if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
     set(_copy_assets_if_changed copy_directory_if_different)
   else()
@@ -203,7 +259,7 @@ if(EXISTS "${QFLUTTER_FLUTTER_ASSETS_DIR}")
     COMMAND ${CMAKE_COMMAND} -E ${_copy_assets_if_changed}
             "${QFLUTTER_FLUTTER_ASSETS_DIR}"
             "$<TARGET_FILE_DIR:qflutter>/flutter_assets"
-    DEPENDS qflutter
+    DEPENDS qflutter ${_qflutter_bundle_target}
     COMMENT "Syncing Flutter assets to the runtime directory"
     VERBATIM
   )

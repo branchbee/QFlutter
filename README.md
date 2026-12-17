@@ -222,13 +222,16 @@ QFlutter/
 
 **中文**
 
-1. 构建 Flutter 资源包：
+1. 首次拉取 Dart 依赖（之后无需手动打包）：
 
    ```bash
    cd flutter_app
    flutter pub get
-   flutter build bundle
    ```
+
+   > `cmake --build` 会自动执行 `flutter build bundle` 并同步资源（`qflutter_bundle` + `qflutter_sync_assets` 目标）；
+   > 仅当 `pubspec.yaml` / `lib/` 下 Dart 源码变化时才重新打包。flutter 不在 PATH 时可用
+   > `-DFLUTTER_EXECUTABLE=<path to flutter>` 指定，或 `-DQFLUTTER_BUILD_BUNDLE=OFF` 关闭自动打包。
 
 2. 配置并编译宿主程序（以 Windows + Qt 6.12.1 MinGW 为例）：
 
@@ -277,13 +280,17 @@ QFlutter/
 
 **English**
 
-1. Build the Flutter asset bundle:
+1. Fetch Dart dependencies once (no manual bundling needed afterwards):
 
    ```bash
    cd flutter_app
    flutter pub get
-   flutter build bundle
    ```
+
+   > `cmake --build` runs `flutter build bundle` automatically and syncs the assets
+   > (`qflutter_bundle` + `qflutter_sync_assets` targets); it only re-bundles when
+   > `pubspec.yaml` or Dart sources under `lib/` change. If flutter is not on PATH, pass
+   > `-DFLUTTER_EXECUTABLE=<path to flutter>` or disable with `-DQFLUTTER_BUILD_BUNDLE=OFF`.
 
 2. Configure and build the host (Windows + Qt 6.12.1 MinGW example):
 

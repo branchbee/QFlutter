@@ -322,6 +322,28 @@ bool FlutterRenderer::presentView(const FlutterPresentViewInfo* info) {
         gl->glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         gl->glClear(GL_COLOR_BUFFER_BIT);
 
+        // Flutter renders layers for the view metrics that were current when
+        // the frame was produced. While the user drags a window border the
+        // native window is already larger than that frame, so a 1:1 blit
+        // leaves the newly exposed edges untouched (black) until the engine
+        // catches up. For the common single full-view layer, stretch the last
+        // frame over the whole window during such a transient mismatch; once
+        // the engine renders at the new size the blit is 1:1 again.
+        int contentLayers = 0;
+        for (size_t i = 0; i < info->layers_count; ++i) {
+            const FlutterLayer* layer = info->layers ? info->layers[i] : nullptr;
+            if (!layer || layer->type != kFlutterLayerContentTypeBackingStore ||
+                !layer->backing_store) {
+                continue;
+            }
+            const FlutterBackingStore* backing = layer->backing_store;
+            if (backing->type == kFlutterBackingStoreTypeOpenGL &&
+                backing->open_gl.type == kFlutterOpenGLTargetTypeFramebuffer) {
+                ++contentLayers;
+            }
+        }
+        const bool singleLayer = contentLayers == 1;
+
         for (size_t i = 0; i < info->layers_count; ++i) {
             const FlutterLayer* layer = info->layers ? info->layers[i] : nullptr;
             if (!layer || layer->type != kFlutterLayerContentTypeBackingStore ||
@@ -337,10 +359,18 @@ bool FlutterRenderer::presentView(const FlutterPresentViewInfo* info) {
                 backing->open_gl.framebuffer.user_data);
             if (!store) continue;
 
-            const GLint dstX0 = static_cast<GLint>(std::lround(layer->offset.x));
-            const GLint dstY0 = static_cast<GLint>(std::lround(layer->offset.y));
-            const GLint dstX1 = dstX0 + static_cast<GLint>(std::lround(layer->size.width));
-            const GLint dstY1 = dstY0 + static_cast<GLint>(std::lround(layer->size.height));
+            GLint dstX0 = static_cast<GLint>(std::lround(layer->offset.x));
+            GLint dstY0 = static_cast<GLint>(std::lround(layer->offset.y));
+            GLint dstX1 = dstX0 + static_cast<GLint>(std::lround(layer->size.width));
+            GLint dstY1 = dstY0 + static_cast<GLint>(std::lround(layer->size.height));
+            if (singleLayer &&
+                (dstX0 > 0 || dstY0 > 0 || dstX1 < physical.width() ||
+                 dstY1 < physical.height())) {
+                dstX0 = 0;
+                dstY0 = 0;
+                dstX1 = physical.width();
+                dstY1 = physical.height();
+            }
 
             gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, store->fbo);
             gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
