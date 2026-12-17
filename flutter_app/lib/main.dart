@@ -1,7 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:qflutter_window/qflutter_window.dart';
 
+import 'input_test_page.dart';
+
+/// Views that render the keyboard / IME input test page instead of the demo.
+final ValueNotifier<Set<int>> inputTestViews =
+    ValueNotifier<Set<int>>(<int>{});
+
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runWidget(const MultiViewApp());
 }
 
@@ -43,15 +50,22 @@ class _MultiViewAppState extends State<MultiViewApp>
   Widget build(BuildContext context) {
     final views = WidgetsBinding.instance.platformDispatcher.views.toList()
       ..sort((a, b) => a.viewId.compareTo(b.viewId));
-    return ViewCollection(
-      views: <Widget>[
-        for (final view in views)
-          View(
-            key: ValueKey<int>(view.viewId),
-            view: view,
-            child: FlutterDemoWindow(viewId: view.viewId),
-          ),
-      ],
+    return ValueListenableBuilder<Set<int>>(
+      valueListenable: inputTestViews,
+      builder: (context, testViews, _) {
+        return ViewCollection(
+          views: <Widget>[
+            for (final view in views)
+              View(
+                key: ValueKey<int>(view.viewId),
+                view: view,
+                child: testViews.contains(view.viewId)
+                    ? InputTestPage(viewId: view.viewId)
+                    : FlutterDemoWindow(viewId: view.viewId),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -169,6 +183,19 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
+  Future<void> _openInputTestWindow() async {
+    try {
+      final viewId = await QFlutterWindow.openWindow(
+        width: 760,
+        height: 680,
+        title: 'QFlutter IME Test',
+      );
+      inputTestViews.value = <int>{...inputTestViews.value, viewId};
+    } on QFlutterWindowException catch (error) {
+      _showError(error);
+    }
+  }
+
   Future<void> _closeWindow() async {
     try {
       await QFlutterWindow.closeWindow(_viewId);
@@ -236,6 +263,11 @@ class _MyHomePageState extends State<MyHomePage> {
               onPressed: _openWindow,
               icon: const Icon(Icons.add_to_queue),
               label: const Text('New Window'),
+            ),
+            FilledButton.icon(
+              onPressed: _openInputTestWindow,
+              icon: const Icon(Icons.keyboard_alt_outlined),
+              label: const Text('输入测试窗口 / IME Test'),
             ),
             FilledButton.tonal(
               onPressed: () => _resizeWindow(900, 600),

@@ -133,3 +133,22 @@ bool FlutterEngineManager::sendPlatformMessageResponse(
     if (!eng || !handle) return false;
     return FlutterEngineSendPlatformMessageResponse(eng, handle, data, length) == kSuccess;
 }
+
+bool FlutterEngineManager::sendPlatformMessage(const char* channel,
+                                               const QByteArray& payload) const {
+    FlutterEngine eng = engine();
+    if (!eng || !channel) return false;
+    FlutterPlatformMessage message{};
+    message.struct_size = sizeof(message);
+    message.channel = channel;
+    message.message = reinterpret_cast<const uint8_t*>(payload.constData());
+    message.message_size = static_cast<size_t>(payload.size());
+    message.response_handle = nullptr;
+    return FlutterEngineSendPlatformMessage(eng, &message) == kSuccess;
+}
+
+bool FlutterEngineManager::sendKeyEvent(const FlutterKeyEvent& event) const {
+    FlutterEngine eng = engine();
+    if (!eng) return false;
+    return FlutterEngineSendKeyEvent(eng, &event, nullptr, nullptr) == kSuccess;
+}

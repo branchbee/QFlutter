@@ -2,7 +2,6 @@
 
 #include "FlutterEngineManager.h"
 #include "log/log.h"
-#include "plugins/FlutterMethodCodec.h"
 #include "plugins/FlutterPlugin.h"
 #include "plugins/PluginLoader.h"
 
@@ -36,16 +35,9 @@ void FlutterPlatformChannel::handleMessage(const FlutterPlatformMessage* message
         return;
     }
 
-    FlutterMethodCall call;
-    if (!FlutterMethodCodec::decodeMethodCall(message->message, message->message_size, call)) {
-        logW(kPlatform) << "malformed method call on" << channel;
-        sendResponse(message,
-                     FlutterMethodCodec::encodeError(QStringLiteral("BAD_ARGS"),
-                                                     QStringLiteral("Malformed arguments.")));
-        return;
-    }
-
-    sendResponse(message, plugin->handleMethodCall(call));
+    // Each plugin owns the codec of its channel (StandardMethodCodec by
+    // default, JSONMethodCodec for flutter/textinput).
+    sendResponse(message, plugin->handleMessage(message->message, message->message_size));
 }
 
 void FlutterPlatformChannel::sendResponse(const FlutterPlatformMessage* message,

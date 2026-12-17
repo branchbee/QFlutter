@@ -27,6 +27,7 @@ inline constexpr char kView[] = "view";          // Flutter views & Qt window vi
 inline constexpr char kWindow[] = "window";      // native QtWindow events
 inline constexpr char kRender[] = "render";      // OpenGL context & compositor
 inline constexpr char kPlatform[] = "platform";  // MethodChannel / platform messages
+inline constexpr char kInput[] = "input";        // keyboard / text input (IME) plugin
 
 }  // namespace QFlutterLog
 

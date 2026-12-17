@@ -4,8 +4,8 @@
 #include <QScreen>
 #include <QCursor>
 #include <QEvent>
+#include <QInputMethodEvent>
 #include <QtMath>
-#include <chrono>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #endif
@@ -24,12 +24,6 @@ constexpr int kPointerHover = 6;
 
 // Flutter's desktop scroll convention: one wheel notch scrolls ~53 logical pixels.
 constexpr double kScrollPixelsPerNotch = 53.0;
-
-unsigned long long nowMicros() {
-    using namespace std::chrono;
-    return static_cast<unsigned long long>(
-        duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
-}
 
 }  // namespace
 
@@ -98,7 +92,60 @@ void QtWindow::resizeEvent(QResizeEvent* e) {
     emit metricsChanged();
 }
 
+void QtWindow::setInputMethodState(bool enabled, const QRectF& cursorRect,
+                                   const QString& surroundingText, int cursorPosition,
+                                   int anchorPosition, Qt::InputMethodHints hints) {
+    m_imeEnabled = enabled;
+    m_imeCursorRect = cursorRect;
+    m_imeSurroundingText = surroundingText;
+    m_imeCursorPosition = cursorPosition;
+    m_imeAnchorPosition = anchorPosition;
+    m_imeHints = hints;
+}
+
 bool QtWindow::event(QEvent* e) {
+    if (e->type() == QEvent::InputMethod) {
+        // QWindow has no virtual inputMethodEvent(); QInputMethodEvent is
+        // delivered through event() (as QQuickWindow does).
+        auto* ime = static_cast<QInputMethodEvent*>(e);
+        emit imeEvent(ime);
+        e->accept();
+        return true;
+    }
+    if (e->type() == QEvent::InputMethodQuery) {
+        // Qt's platform input context (QWindowsInputContext) queries the focus
+        // object for Qt::ImEnabled / caret rect / surrounding text.
+        auto* query = static_cast<QInputMethodQueryEvent*>(e);
+        const Qt::InputMethodQueries queries = query->queries();
+        if (queries & Qt::ImEnabled) {
+            query->setValue(Qt::ImEnabled, m_imeEnabled);
+        }
+        if (queries & Qt::ImCursorRectangle) {
+            query->setValue(Qt::ImCursorRectangle, m_imeCursorRect);
+        }
+        if (queries & Qt::ImSurroundingText) {
+            query->setValue(Qt::ImSurroundingText, m_imeSurroundingText);
+        }
+        if (queries & Qt::ImCursorPosition) {
+            query->setValue(Qt::ImCursorPosition, m_imeCursorPosition);
+        }
+        if (queries & Qt::ImAnchorPosition) {
+            query->setValue(Qt::ImAnchorPosition, m_imeAnchorPosition);
+        }
+        if (queries & Qt::ImHints) {
+            query->setValue(Qt::ImHints, static_cast<int>(m_imeHints));
+        }
+        if (queries & Qt::ImTextBeforeCursor) {
+            const int cursor = qBound(0, m_imeCursorPosition, m_imeSurroundingText.size());
+            query->setValue(Qt::ImTextBeforeCursor, m_imeSurroundingText.left(cursor));
+        }
+        if (queries & Qt::ImTextAfterCursor) {
+            const int cursor = qBound(0, m_imeCursorPosition, m_imeSurroundingText.size());
+            query->setValue(Qt::ImTextAfterCursor, m_imeSurroundingText.mid(cursor));
+        }
+        e->accept();
+        return true;
+    }
     if (e->type() == QEvent::Close) {
         // Let the host shut the engine down while the window surface is still
         // valid and exposed, so the renderer can release its GL resources.
@@ -158,9 +205,11 @@ void QtWindow::wheelEvent(QWheelEvent* e) {
 }
 
 void QtWindow::keyPressEvent(QKeyEvent* e) {
-    emit keyInput(1, static_cast<unsigned int>(e->key()), nowMicros());
+    emit keyPressed(e);
+    QWindow::keyPressEvent(e);
 }
 
 void QtWindow::keyReleaseEvent(QKeyEvent* e) {
-    emit keyInput(2, static_cast<unsigned int>(e->key()), nowMicros());
+    emit keyReleased(e);
+    QWindow::keyReleaseEvent(e);
 }

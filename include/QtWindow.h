@@ -1,6 +1,9 @@
 #pragma once
 
 #include <QSize>
+#include <QSizeF>
+#include <QRectF>
+#include <QString>
 #include <QWindow>
 #include <QExposeEvent>
 #include <QResizeEvent>
@@ -8,6 +11,8 @@
 #include <QWheelEvent>
 #include <QKeyEvent>
 #include <QEnterEvent>
+
+class QInputMethodEvent;
 
 class QtWindow final : public QWindow {
     Q_OBJECT
@@ -21,6 +26,13 @@ public:
     /// Client area size in physical pixels (matches the OpenGL framebuffer).
     QSize physicalPixelSize() const;
 
+    /// Input-method state answered to Qt's QInputMethodQueryEvent, so the
+    /// platform IME (e.g. Chinese/Japanese/Korean input) can attach, show the
+    /// candidate window near the caret and read the surrounding text.
+    void setInputMethodState(bool enabled, const QRectF& cursorRect,
+                             const QString& surroundingText, int cursorPosition,
+                             int anchorPosition, Qt::InputMethodHints hints);
+
 signals:
     void metricsChanged();
     void windowClosing();
@@ -30,7 +42,10 @@ signals:
     void pointerEvent(double x, double y, int phase, int buttons,
                       double scrollX, double scrollY);
 
-    void keyInput(int type, unsigned int key, unsigned long long timestamp);
+    // Raw keyboard / input-method events forwarded to the input plugin.
+    void keyPressed(QKeyEvent* event);
+    void keyReleased(QKeyEvent* event);
+    void imeEvent(QInputMethodEvent* event);
 
 protected:
     bool event(QEvent* event) override;
@@ -47,4 +62,12 @@ protected:
 private:
     QPointF m_lastMousePosition;
     qint64 m_viewId = -1;
+
+    // State for QInputMethodQueryEvent (Qt::Im* queries).
+    bool m_imeEnabled = false;
+    QRectF m_imeCursorRect;
+    QString m_imeSurroundingText;
+    int m_imeCursorPosition = 0;
+    int m_imeAnchorPosition = 0;
+    Qt::InputMethodHints m_imeHints = Qt::ImhNone;
 };

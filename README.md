@@ -96,6 +96,7 @@ FlutterPlatformChannel     MethodChannel、EventChannel、消息编解码
 | `FlutterPlatformChannel` | 平台通道通用调度层：解码 StandardMethodCodec 方法调用、按通道名路由到已加载插件、回发响应（不包含具体业务） |
 | `PluginLoader` | 插件加载器：创建并初始化内置插件、按 MethodChannel 名建立索引、卸载时统一释放 |
 | `WindowPlugin` | 插件类：实现 `qflutter/window` 通道（`getSize` / `setSize` / `setMinSize` / `center` / `createWindow` / `closeWindow`） |
+| `TextInputPlugin` | 键盘 / 文本输入（IME）插件：实现 `flutter/textinput` 通道（JSONMethodCodec），处理 `setClient` / `show` / `hide` / `setEditingState` / `setCaretRect` / `setEditableSizeAndTransform`，回推 `updateEditingState` / `performAction`，并把导航键与修饰键转发给框架（`FlutterEngineSendKeyEvent` + `flutter/keyevent` 原始键事件） |
 | `FlutterPlugin` / `FlutterMethodCodec` | 插件基类（`channel` / `initialize` / `handleMethodCall` / `shutdown`）与可复用的标准编解码工具 |
 
 模块通过 `FlutterEngineBaton`（传给 `FlutterEngineInitialize` 的 `user_data`）把引擎回调路由到对应模块。
@@ -115,6 +116,7 @@ The host is split into logical modules (separate `.h/.cpp` files in one executab
 | `FlutterPlatformChannel` | Generic platform channel dispatcher: decodes StandardMethodCodec calls, routes them by channel name to the loaded plugin and sends the reply (no feature logic) |
 | `PluginLoader` | Plugin loader: creates and initializes built-in plugins, indexes them by MethodChannel name and releases them on unload |
 | `WindowPlugin` | Plugin class implementing the `qflutter/window` channel (`getSize` / `setSize` / `setMinSize` / `center` / `createWindow` / `closeWindow`) |
+| `TextInputPlugin` | Keyboard / text input (IME) plugin implementing the `flutter/textinput` channel (JSONMethodCodec): handles `setClient` / `show` / `hide` / `setEditingState` / `setCaretRect` / `setEditableSizeAndTransform`, pushes `updateEditingState` / `performAction` back to Dart, and forwards navigation/modifier keys to the framework (`FlutterEngineSendKeyEvent` + raw `flutter/keyevent` key messages) |
 | `FlutterPlugin` / `FlutterMethodCodec` | Plugin base class (`channel` / `initialize` / `handleMethodCall` / `shutdown`) and reusable codec helpers |
 
 Engine callbacks are routed to the owning module through `FlutterEngineBaton` (the `user_data` passed to `FlutterEngineInitialize`).
@@ -169,7 +171,8 @@ QFlutter/
 │   │   ├── FlutterPlugin.h          # 插件基类与宿主上下文 (plugin interface)
 │   │   ├── FlutterMethodCodec.h     # StandardMethodCodec 编解码 (method codec)
 │   │   ├── PluginLoader.h           # 插件加载器 (plugin loader)
-│   │   └── WindowPlugin.h           # qflutter/window 插件 (window plugin)
+│   │   ├── WindowPlugin.h           # qflutter/window 插件 (window plugin)
+│   │   └── TextInputPlugin.h        # 键盘/文本输入（IME）插件 (text input plugin)
 │   └── log/
 │       └── log.h                    # 日志模块接口：logD/logI/logW/logE (logging API)
 ├── src/                             # 源码实现 (implementations)
@@ -185,7 +188,8 @@ QFlutter/
 │   ├── plugins/
 │   │   ├── FlutterMethodCodec.cpp
 │   │   ├── PluginLoader.cpp
-│   │   └── WindowPlugin.cpp
+│   │   ├── WindowPlugin.cpp
+│   │   └── TextInputPlugin.cpp          # 插件实现 (plugin implementation)
 │   └── log/
 │       └── log.cpp                  # 日志模块实现 (logging implementation)
 ├── flutter_app/               # Flutter 示例工程 (demo Flutter app)
@@ -333,13 +337,14 @@ QFlutter/
 - JIT / AOT 双启动模式：`--mode auto|jit|aot`、`--app-so`，AOT 通过 `FlutterEngineCreateAOTData` / `aot_data` / `FlutterEngineCollectAOTData` 管理快照生命周期，CMake 自动同步 `flutter_aot/`（当前引擎 SDK 为 JIT 构建，实际运行 AOT 需替换为 AOT 版引擎）
 - 单引擎多窗口：`FlutterEngineAddView` / `FlutterEngineRemoveView` + OpenGL `FlutterCompositor`，支持创建/关闭副窗口、窗口间独立渲染与输入
 - 模块化架构：`QFlutterApplication` / `FlutterEngineManager` / `FlutterViewManager` / `QtWindowManager` / `FlutterRenderer` / `FlutterTaskRunner` / `FlutterPlatformChannel`
-- 插件化平台通道：`FlutterPlugin` 插件基类 + `PluginLoader` 加载器 + `WindowPlugin`（`qflutter/window`），新增通道只需实现插件类并在 `PluginLoader::loadBuiltins()` 注册
-- 日志模块 `include/log/log.h`：提供 `logD` / `logI` / `logW` / `logE` 函数（分别对应 `qDebug` / `qInfo` / `qWarning` / `qCritical`），统一输出 `[QFlutter][scope] ...`（scope：`app` / `engine` / `view` / `window` / `render` / `platform`），记录引擎生命周期、视图添加/移除、窗口事件与平台通道调用
+- 插件化平台通道：`FlutterPlugin` 插件基类 + `PluginLoader` 加载器 + `WindowPlugin`（`qflutter/window`）+ `TextInputPlugin`（`flutter/textinput`），新增通道只需实现插件类并在 `PluginLoader::loadBuiltins()` 注册
+- 键盘 / 文本输入（IME）：原生 IME 组合（候选窗定位到 Flutter 光标、密码框 `obscureText`）、英文字符与中文提交、Backspace / Delete / Enter（单行 `done` 提交、多行换行）、方向键 / Home / End / Tab 焦点切换 / Shift 选区 / Ctrl+A·C·X·V（导航与快捷键转发到 Flutter 框架执行）；`flutter_app/lib/input_test_page.dart` 提供单行 / 多行 / 密码测试页，主窗口 `输入测试窗口 / IME Test` 按钮打开独立子窗口测试
+- 日志模块 `include/log/log.h`：提供 `logD` / `logI` / `logW` / `logE` 函数（分别对应 `qDebug` / `qInfo` / `qWarning` / `qCritical`），统一输出 `[QFlutter][scope] ...`（scope：`app` / `engine` / `view` / `window` / `render` / `platform` / `input`），记录引擎生命周期、视图添加/移除、窗口事件与平台通道调用
 - 平台通道示例插件 `qflutter_window`：`getSize` / `setSize` / `setMinSize` / `center`（可指定 `viewId`）、`openWindow` / `closeWindow`
 
 **未完成 (Not yet implemented)**
 
-- 键盘/文本输入（IME）、剪贴板、无障碍
+- 无障碍
 - 生命周期暂停/恢复
 - Linux / macOS 实测（目前仅在 Windows 上验证）
 - 平台视图（platform views）合成；多窗口下的完整焦点/窗口层级 API

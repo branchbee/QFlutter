@@ -1,6 +1,7 @@
 #include "plugins/PluginLoader.h"
 
 #include "log/log.h"
+#include "plugins/TextInputPlugin.h"
 #include "plugins/WindowPlugin.h"
 
 #include <utility>
@@ -20,6 +21,7 @@ int PluginLoader::loadBuiltins() {
     // Each built-in plugin is registered here; add new channels by appending
     // another load(std::make_unique<...>()) call.
     if (load(std::make_unique<WindowPlugin>())) ++loaded;
+    if (load(std::make_unique<TextInputPlugin>())) ++loaded;
 
     if (loaded > 0) {
         logI(kPlatform) << "loaded" << loaded << "plugin(s):" << channels().join(QStringLiteral(", "));

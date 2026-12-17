@@ -2,6 +2,7 @@
 
 #include <atomic>
 
+#include <QByteArray>
 #include <QString>
 
 #include <embedder.h>
@@ -52,6 +53,10 @@ public:
     bool sendPointer(const FlutterPointerEvent& event) const;
     bool sendPlatformMessageResponse(const FlutterPlatformMessageResponseHandle* handle,
                                      const uint8_t* data, size_t length) const;
+    /// Sends a platform message to Dart on |channel| (no response expected).
+    bool sendPlatformMessage(const char* channel, const QByteArray& payload) const;
+    /// Sends a key event to the framework (FlutterEngineSendKeyEvent).
+    bool sendKeyEvent(const FlutterKeyEvent& event) const;
 
 private:
     void releaseAotData();
