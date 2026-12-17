@@ -10,12 +10,6 @@
 
 using namespace QFlutterLog;
 
-namespace {
-
-constexpr uint64_t kDefaultFrameIntervalNanos = 16'666'667ULL;
-
-}  // namespace
-
 QFlutterTaskRunner::QFlutterTaskRunner(FlutterEngineManager* engine, QObject* owner)
     : m_engine(engine), m_owner(owner) {
     configure();
@@ -90,34 +84,4 @@ void QFlutterTaskRunner::drainPlatformTasks() {
         }
         FlutterEngineRunTask(eng, &task);
     }
-}
-
-void QFlutterTaskRunner::vsyncCallback(void* userData, intptr_t baton) {
-    auto* engineBaton = static_cast<FlutterEngineBaton*>(userData);
-    QFlutterTaskRunner* self = engineBaton ? engineBaton->taskRunner : nullptr;
-    if (self) self->handleVsync(baton);
-}
-
-void QFlutterTaskRunner::handleVsync(intptr_t baton) {
-    if (!m_engine || !m_engine->isRunning() || m_engine->isShuttingDown()) return;
-    // FlutterEngineOnVsync must be called on the platform (GUI) thread, which
-    // is the thread that called FlutterEngineRun. The engine invokes this
-    // callback on one of its own threads, so marshal the baton back to the GUI
-    // thread.
-    const uint64_t frameStart = FlutterEngineGetCurrentTime();
-    if (QThread::currentThread() == m_owner->thread()) {
-        deliverVsync(baton, frameStart);
-    } else {
-        QMetaObject::invokeMethod(
-            m_owner, [this, baton, frameStart] { deliverVsync(baton, frameStart); },
-            Qt::QueuedConnection);
-    }
-}
-
-void QFlutterTaskRunner::deliverVsync(intptr_t baton, uint64_t frameStartNanos) {
-    if (!m_engine) return;
-    FlutterEngine eng = m_engine->engine();
-    if (!eng || m_engine->isShuttingDown()) return;
-    FlutterEngineOnVsync(eng, baton, frameStartNanos,
-                         frameStartNanos + kDefaultFrameIntervalNanos);
 }

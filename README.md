@@ -76,9 +76,11 @@ FlutterViewManager       QtWindowManager
 View ID、添加、删除、映射   窗口创建、关闭、激活
 ├───────────────────────┼────────────────────────┤
 FlutterRenderer          FlutterTaskRunner
-OpenGL、Compositor、FBO   Platform Thread、VSync、任务队列
+OpenGL、Compositor、FBO   Platform Thread、任务队列
+├───────────────────────┼────────────────────────┤
+FlutterVsyncScheduler    FlutterPlatformChannel
+显示刷新率 VSync 定时      MethodChannel、消息编解码
 └───────────────────────┴────────────────────────┘
-FlutterPlatformChannel     MethodChannel、EventChannel、消息编解码
 ```
 
 **中文**
@@ -91,8 +93,9 @@ FlutterPlatformChannel     MethodChannel、EventChannel、消息编解码
 | `FlutterEngineManager` | 持有 `FlutterEngine` 句柄与 AOT 数据句柄，负责两阶段启动与关闭（AOT 模式下创建/释放 `FlutterEngineAOTData`），并统一提供发送窗口指标、焦点、指针事件和平台消息响应的接口 |
 | `FlutterViewManager` | 维护视图表（`viewId -> QtWindow`）、分配 `viewId`、调用 `FlutterEngineAddView` / `FlutterEngineRemoveView`，按视图派发事件 |
 | `QtWindowManager` | 创建 / 显示 / 激活 / 销毁原生 `QtWindow`，提供缩放、最小尺寸、居中操作 |
-| `FlutterRenderer` | 管理共享 OpenGL 上下文与离屏表面，实现 `FlutterCompositor`：FBO backing store 创建/回收、`present_view` blit 与 `swapBuffers` |
-| `FlutterTaskRunner` | 用 Qt 事件循环驱动平台任务队列，并把 vsync baton 投递回 GUI 线程调用 `FlutterEngineOnVsync` |
+| `FlutterRenderer` | 管理共享 OpenGL 上下文与离屏表面，实现 `FlutterCompositor`：FBO backing store 创建/回收、`present_view` blit 与 `swapBuffers`；上下文格式设 `swapInterval = 0`（不阻塞等垂直同步，帧节奏只由 `FlutterVsyncScheduler` 控制） |
+| `FlutterTaskRunner` | 用 Qt 事件循环驱动平台任务队列（`FlutterEngineRunTask`） |
+| `FlutterVsyncScheduler` | 帧调度：按主窗口所在屏幕的 `QScreen::refreshRate()` 生成 vsync 时间网格，独立 vsync 线程用高精度等待（Windows 高分辨率可等待定时器）计时，在下一个刷新边界回到平台（GUI）线程调用 `FlutterEngineOnVsync`；屏幕切换/刷新率变化时自动更新，关闭时归还所有未返回的 baton |
 | `FlutterPlatformChannel` | 平台通道通用调度层：解码 StandardMethodCodec 方法调用、按通道名路由到已加载插件、回发响应（不包含具体业务） |
 | `PluginLoader` | 插件加载器：创建并初始化内置插件、按 MethodChannel 名建立索引、卸载时统一释放 |
 | `WindowPlugin` | 插件类：实现 `qflutter/window` 通道（`getSize` / `setSize` / `setMinSize` / `center` / `createWindow` / `closeWindow`） |
@@ -111,8 +114,9 @@ The host is split into logical modules (separate `.h/.cpp` files in one executab
 | `FlutterEngineManager` | Owns the `FlutterEngine` handle and the AOT data handle, performs two-phase start/stop (creates/releases `FlutterEngineAOTData` in AOT mode), and is the single entry point for metrics, focus, pointer events and platform message responses |
 | `FlutterViewManager` | Keeps the view table (`viewId -> QtWindow`), allocates view ids, calls `FlutterEngineAddView` / `FlutterEngineRemoveView` and routes per-view events |
 | `QtWindowManager` | Creates / shows / activates / destroys native `QtWindow`s and provides resize, minimum-size and center operations |
-| `FlutterRenderer` | Owns the shared OpenGL contexts and offscreen surfaces and implements the `FlutterCompositor`: FBO backing store create/collect, `present_view` blit and `swapBuffers` |
-| `FlutterTaskRunner` | Drives the platform task queue from the Qt event loop and marshals vsync batons back to the GUI thread for `FlutterEngineOnVsync` |
+| `FlutterRenderer` | Owns the shared OpenGL contexts and offscreen surfaces and implements the `FlutterCompositor`: FBO backing store create/collect, `present_view` blit and `swapBuffers`; the context format sets `swapInterval = 0` so swaps never block on vblank (frame pacing is owned by `FlutterVsyncScheduler` only) |
+| `FlutterTaskRunner` | Drives the platform task queue from the Qt event loop (`FlutterEngineRunTask`) |
+| `FlutterVsyncScheduler` | Frame scheduling: builds a vsync timeline grid from the main window screen's `QScreen::refreshRate()`, a dedicated vsync thread waits with a high-resolution timer (Windows high-resolution waitable timer), and batons are returned on the platform (GUI) thread via `FlutterEngineOnVsync` at the next refresh boundary; follows screen/refresh-rate changes and returns outstanding batons on shutdown |
 | `FlutterPlatformChannel` | Generic platform channel dispatcher: decodes StandardMethodCodec calls, routes them by channel name to the loaded plugin and sends the reply (no feature logic) |
 | `PluginLoader` | Plugin loader: creates and initializes built-in plugins, indexes them by MethodChannel name and releases them on unload |
 | `WindowPlugin` | Plugin class implementing the `qflutter/window` channel (`getSize` / `setSize` / `setMinSize` / `center` / `createWindow` / `closeWindow`) |
@@ -164,7 +168,8 @@ QFlutter/
 │   ├── FlutterViewManager.h         # View ID、添加/删除、视图窗口映射 (view registry)
 │   ├── QtWindowManager.h            # 窗口创建、关闭、激活与几何操作 (window management)
 │   ├── FlutterRenderer.h            # OpenGL、Compositor、FBO (renderer & compositor)
-│   ├── FlutterTaskRunner.h          # Platform Thread、VSync、任务队列 (task runner)
+│   ├── FlutterTaskRunner.h          # Platform Thread、任务队列 (task runner)
+│   ├── FlutterVsyncScheduler.h      # 显示刷新率 VSync 调度 (vsync scheduler)
 │   ├── FlutterPlatformChannel.h     # 平台通道调度层 (channel dispatcher)
 │   ├── QtWindow.h                   # QWindow 子类：事件与指针输入 (window & input)
 │   ├── plugins/
@@ -183,6 +188,7 @@ QFlutter/
 │   ├── QtWindowManager.cpp
 │   ├── FlutterRenderer.cpp
 │   ├── FlutterTaskRunner.cpp
+│   ├── FlutterVsyncScheduler.cpp
 │   ├── FlutterPlatformChannel.cpp
 │   ├── QtWindow.cpp
 │   ├── plugins/
@@ -336,7 +342,8 @@ QFlutter/
 - 自动复制与探测引擎库、ICU、Flutter 资源
 - JIT / AOT 双启动模式：`--mode auto|jit|aot`、`--app-so`，AOT 通过 `FlutterEngineCreateAOTData` / `aot_data` / `FlutterEngineCollectAOTData` 管理快照生命周期，CMake 自动同步 `flutter_aot/`（当前引擎 SDK 为 JIT 构建，实际运行 AOT 需替换为 AOT 版引擎）
 - 单引擎多窗口：`FlutterEngineAddView` / `FlutterEngineRemoveView` + OpenGL `FlutterCompositor`，支持创建/关闭副窗口、窗口间独立渲染与输入
-- 模块化架构：`QFlutterApplication` / `FlutterEngineManager` / `FlutterViewManager` / `QtWindowManager` / `FlutterRenderer` / `FlutterTaskRunner` / `FlutterPlatformChannel`
+- 显示刷新率 VSync 调度：`FlutterVsyncScheduler` 按 `QScreen::refreshRate()`（60Hz 实测帧间隔 16.67ms、投递延迟中位数约 0.6ms）生成绝对时间网格，独立线程高精度定时 + GUI 线程投递 `FlutterEngineOnVsync`；OpenGL 上下文 `swapInterval = 0` 只保留单一节流机制；窗口切换显示器/刷新率变化自动跟随，引擎关闭前归还全部 baton
+- 模块化架构：`QFlutterApplication` / `FlutterEngineManager` / `FlutterViewManager` / `QtWindowManager` / `FlutterRenderer` / `FlutterTaskRunner` / `FlutterVsyncScheduler` / `FlutterPlatformChannel`
 - 插件化平台通道：`FlutterPlugin` 插件基类 + `PluginLoader` 加载器 + `WindowPlugin`（`qflutter/window`）+ `TextInputPlugin`（`flutter/textinput`），新增通道只需实现插件类并在 `PluginLoader::loadBuiltins()` 注册
 - 键盘 / 文本输入（IME）：原生 IME 组合（候选窗定位到 Flutter 光标、密码框 `obscureText`）、英文字符与中文提交、Backspace / Delete / Enter（单行 `done` 提交、多行换行）、方向键 / Home / End / Tab 焦点切换 / Shift 选区 / Ctrl+A·C·X·V（导航与快捷键转发到 Flutter 框架执行）；`flutter_app/lib/input_test_page.dart` 提供单行 / 多行 / 密码测试页，主窗口 `输入测试窗口 / IME Test` 按钮打开独立子窗口测试
 - 日志模块 `include/log/log.h`：提供 `logD` / `logI` / `logW` / `logE` 函数（分别对应 `qDebug` / `qInfo` / `qWarning` / `qCritical`），统一输出 `[QFlutter][scope] ...`（scope：`app` / `engine` / `view` / `window` / `render` / `platform` / `input`），记录引擎生命周期、视图添加/移除、窗口事件与平台通道调用

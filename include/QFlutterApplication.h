@@ -7,6 +7,7 @@
 #include "FlutterPlatformChannel.h"
 #include "FlutterRenderer.h"
 #include "FlutterTaskRunner.h"
+#include "FlutterVsyncScheduler.h"
 #include "FlutterViewManager.h"
 #include "QtWindowManager.h"
 #include "plugins/PluginLoader.h"
@@ -44,6 +45,9 @@ private:
     void maybeStartEngine();
     bool startEngine();
     void stopModules();
+    /// Pushes the display refresh rate of the window's current screen into
+    /// the vsync scheduler.
+    void updateVsyncRefreshRate();
 
     QGuiApplication& m_qtApp;
     QString m_assetsDirectory;
@@ -52,6 +56,7 @@ private:
 
     // Logical modules (declaration order = construction / destruction order).
     FlutterEngineManager m_engineManager;
+    FlutterVsyncScheduler m_vsync;
     QtWindowManager m_windowManager;
     QFlutterTaskRunner m_taskRunner;
     FlutterRenderer m_renderer;
@@ -61,6 +66,7 @@ private:
     FlutterEngineBaton m_baton;
 
     QtWindow* m_mainWindow = nullptr;
+    qreal m_lastRefreshRate = 0.0;
     bool m_failed = false;
     bool m_stopping = false;
     bool m_stopped = false;

@@ -36,7 +36,14 @@ bool FlutterRenderer::initialize(QWindow* mainWindow) {
     if (!mainWindow) return false;
     if (m_shareContext && m_resourceSurface && m_renderSurface) return true;
 
-    const QSurfaceFormat format = mainWindow->requestedFormat();
+    QSurfaceFormat format = mainWindow->requestedFormat();
+    // Frame pacing is owned solely by FlutterVsyncScheduler (display refresh
+    // timer). Ask for a non-blocking swap (interval 0) so swapBuffers() never
+    // blocks on the driver's vertical blank - otherwise timer vsync plus a
+    // blocking swap would double-throttle frames and stall present whenever the
+    // timer cadence differs from the monitor refresh. Child contexts inherit
+    // this format, so the presentation context in presentView() is covered too.
+    format.setSwapInterval(0);
 
     // Create a root context on the GUI thread; render/resource threads create
     // contexts in the same share group.

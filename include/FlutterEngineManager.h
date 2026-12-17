@@ -8,6 +8,7 @@
 #include <embedder.h>
 
 class FlutterRenderer;
+class FlutterVsyncScheduler;
 class QFlutterTaskRunner;
 class FlutterPlatformChannel;
 
@@ -16,6 +17,7 @@ class FlutterPlatformChannel;
 /// owning logical module.
 struct FlutterEngineBaton {
     FlutterRenderer* renderer = nullptr;
+    FlutterVsyncScheduler* vsync = nullptr;
     QFlutterTaskRunner* taskRunner = nullptr;
     FlutterPlatformChannel* platformChannel = nullptr;
 };
@@ -57,6 +59,10 @@ public:
     bool sendPlatformMessage(const char* channel, const QByteArray& payload) const;
     /// Sends a key event to the framework (FlutterEngineSendKeyEvent).
     bool sendKeyEvent(const FlutterKeyEvent& event) const;
+    /// Returns a vsync baton to the engine (FlutterEngineOnVsync). Must be
+    /// called on the platform thread.
+    bool sendVsync(intptr_t baton, uint64_t frameStartNanos,
+                   uint64_t frameTargetNanos) const;
 
 private:
     void releaseAotData();

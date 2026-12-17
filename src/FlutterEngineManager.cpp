@@ -152,3 +152,11 @@ bool FlutterEngineManager::sendKeyEvent(const FlutterKeyEvent& event) const {
     if (!eng) return false;
     return FlutterEngineSendKeyEvent(eng, &event, nullptr, nullptr) == kSuccess;
 }
+
+bool FlutterEngineManager::sendVsync(intptr_t baton, uint64_t frameStartNanos,
+                                     uint64_t frameTargetNanos) const {
+    FlutterEngine eng = engine();
+    if (!eng) return false;
+    return FlutterEngineOnVsync(eng, baton, frameStartNanos, frameTargetNanos) ==
+           kSuccess;
+}

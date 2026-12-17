@@ -121,6 +121,7 @@ add_executable(qflutter
   src/QtWindowManager.cpp
   src/FlutterRenderer.cpp
   src/FlutterTaskRunner.cpp
+  src/FlutterVsyncScheduler.cpp
   src/FlutterPlatformChannel.cpp
   src/plugins/FlutterMethodCodec.cpp
   src/plugins/FlutterPlugin.cpp
@@ -135,6 +136,7 @@ add_executable(qflutter
   include/QtWindowManager.h
   include/FlutterRenderer.h
   include/FlutterTaskRunner.h
+  include/FlutterVsyncScheduler.h
   include/FlutterPlatformChannel.h
   include/QtWindow.h
   include/plugins/FlutterPlugin.h

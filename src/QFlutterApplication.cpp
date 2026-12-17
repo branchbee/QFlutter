@@ -7,7 +7,10 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QScreen>
 #include <QTimer>
+
+#include <cmath>
 
 using namespace QFlutterLog;
 
@@ -89,6 +92,7 @@ QString findAssetsNearAppSo(const QString& appSo) {
 QFlutterApplication::QFlutterApplication(QGuiApplication& qtApp, QObject* parent)
     : QObject(parent),
       m_qtApp(qtApp),
+      m_vsync(&m_engineManager, this),
       m_taskRunner(&m_engineManager, this),
       m_viewManager(&m_engineManager, &m_windowManager, this),
       m_platformChannel(&m_engineManager, &m_pluginLoader) {
@@ -106,6 +110,7 @@ QFlutterApplication::QFlutterApplication(QGuiApplication& qtApp, QObject* parent
 
     m_renderer.setViewManager(&m_viewManager);
     m_baton.renderer = &m_renderer;
+    m_baton.vsync = &m_vsync;
     m_baton.taskRunner = &m_taskRunner;
     m_baton.platformChannel = &m_platformChannel;
 }
@@ -304,6 +309,19 @@ bool QFlutterApplication::initialize() {
         shutdown();
     });
 
+    // Track the refresh rate of the screen the main window is on (may change
+    // when the window moves across monitors or display settings change).
+    connect(m_mainWindow, &QWindow::screenChanged, this, [this](QScreen*) {
+        updateVsyncRefreshRate();
+    });
+    connect(&m_qtApp, &QGuiApplication::primaryScreenChanged, this,
+            [this](QScreen*) { updateVsyncRefreshRate(); });
+    auto* refreshPoll = new QTimer(this);
+    refreshPoll->setInterval(1000);
+    connect(refreshPoll, &QTimer::timeout, this, [this] { updateVsyncRefreshRate(); });
+    refreshPoll->start();
+    updateVsyncRefreshRate();
+
     m_windowManager.showWindow(m_mainWindow);
 
     // Some window systems expose the window after the first event-loop turn.
@@ -327,6 +345,9 @@ void QFlutterApplication::shutdown() {
 }
 
 void QFlutterApplication::stopModules() {
+    // Return outstanding vsync batons to the engine before shutting it down
+    // (the embedder requires all batons to be returned by shutdown).
+    m_vsync.shutdown();
     m_taskRunner.clearPendingTasks();
     m_engineManager.stop();
     m_viewManager.clearAll();
@@ -347,6 +368,17 @@ void QFlutterApplication::maybeStartEngine() {
     }
 }
 
+void QFlutterApplication::updateVsyncRefreshRate() {
+    QScreen* screen = m_mainWindow ? m_mainWindow->screen() : nullptr;
+    if (!screen) screen = QGuiApplication::primaryScreen();
+    qreal hertz = screen ? screen->refreshRate() : 0.0;
+    if (!std::isfinite(hertz) || hertz <= 0.0) hertz = 60.0;
+    if (m_lastRefreshRate > 0.0 && qFuzzyCompare(hertz, m_lastRefreshRate)) return;
+    m_lastRefreshRate = hertz;
+    m_vsync.setRefreshRate(hertz);
+    logI(kApp) << "display refresh rate" << hertz << "Hz";
+}
+
 bool QFlutterApplication::startEngine() {
     if (!m_renderer.initialize(m_mainWindow)) return false;
 
@@ -359,8 +391,10 @@ bool QFlutterApplication::startEngine() {
     args.assets_path = assets.constData();
     args.icu_data_path = icu.constData();
     // Vsync callback receives the FlutterEngineBaton* user_data passed to
-    // FlutterEngineInitialize.
-    args.vsync_callback = &QFlutterTaskRunner::vsyncCallback;
+    // FlutterEngineInitialize; the scheduler paces frames at the screen's
+    // refresh rate and returns batons on the platform (GUI) thread.
+    updateVsyncRefreshRate();
+    args.vsync_callback = &FlutterVsyncScheduler::vsyncCallback;
     // Dart MethodChannel bridge: routes calls to loaded plugins (e.g. qflutter/window).
     args.platform_message_callback = &FlutterPlatformChannel::messageCallback;
     // Multi-view compositor: the engine renders each view into an offscreen FBO
