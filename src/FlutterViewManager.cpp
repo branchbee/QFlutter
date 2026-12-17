@@ -1,5 +1,6 @@
 #include "FlutterViewManager.h"
 #include "FlutterEngineManager.h"
+#include "FlutterRenderer.h"
 #include "QtWindow.h"
 #include "QtWindowManager.h"
 #include "log/log.h"
@@ -88,6 +89,10 @@ FlutterWindowMetricsEvent FlutterViewManager::makeMetrics(QtWindow* win,
 void FlutterViewManager::attachWindow(QtWindow* win, FlutterViewId viewId, bool implicit) {
     if (!win) return;
     QObject::connect(win, &QtWindow::metricsChanged, m_owner, [this, viewId, win] {
+        // Cover newly exposed window area synchronously with the last frame
+        // (stretched) before telling the engine about the new size, so live
+        // resizing does not flash black on the edges.
+        if (m_renderer) m_renderer->presentCachedView(viewId, win);
         sendMetrics(viewId, win);
     });
     QObject::connect(win, &QtWindow::pointerEvent, m_owner,
@@ -252,6 +257,7 @@ void FlutterViewManager::cleanupView(FlutterViewId viewId) {
         }
         if (entry && entry->window) m_windowViews.remove(entry->window);
     }
+    if (m_renderer) m_renderer->discardViewSnapshot(viewId);
     if (entry && entry->window && entry->window != m_mainWindow) {
         QtWindow* win = entry->window;
         entry->window = nullptr;

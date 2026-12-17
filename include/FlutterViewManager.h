@@ -14,6 +14,7 @@ class QObject;
 class QtWindow;
 class QtWindowManager;
 class FlutterEngineManager;
+class FlutterRenderer;
 
 // The implicit view is assigned view id 0 by the embedder engine.
 inline constexpr FlutterViewId kImplicitViewId = 0;
@@ -49,6 +50,9 @@ public:
     void clearAll();
 
     QtWindow* windowForView(FlutterViewId viewId);
+    /// Optional renderer used to repaint the previous frame synchronously when
+    /// a window is resized/exposed (hides black edges during live resize).
+    void setRenderer(FlutterRenderer* renderer) { m_renderer = renderer; }
     /// Runs fn(window) while holding the view table lock (used by the renderer
     /// when presenting, so the window cannot be destroyed mid-frame). Returns
     /// false if the view is unknown or being removed.
@@ -92,6 +96,7 @@ private:
     static void removeViewCallback(const FlutterRemoveViewResult* result);
 
     FlutterEngineManager* m_engine = nullptr;
+    FlutterRenderer* m_renderer = nullptr;
     QtWindowManager* m_windows = nullptr;
     QObject* m_owner = nullptr;
     QtWindow* m_mainWindow = nullptr;

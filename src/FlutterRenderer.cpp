@@ -69,11 +69,46 @@ bool FlutterRenderer::initialize(QWindow* mainWindow) {
         shutdown();
         return false;
     }
-    logD(kRender) << "offscreen surfaces ready (resource + render)";
+    // Small offscreen surface used by the GUI/shared context for texture and
+    // framebuffer cleanup (snapshot cache) without touching the engine's
+    // render/resource surfaces.
+    m_guiSurface = createOffscreenSurface(format);
+    if (!m_guiSurface) {
+        logW(kRender) << "failed to create offscreen surface for gui context";
+        shutdown();
+        return false;
+    }
+    logD(kRender) << "offscreen surfaces ready (resource + render + gui)";
     return true;
 }
 
 void FlutterRenderer::shutdown() {
+    {
+        std::lock_guard<std::mutex> lock(m_presentMutex);
+        if (m_shareContext && m_guiSurface && m_shareContext->makeCurrent(m_guiSurface)) {
+            for (auto& kv : m_snapshots) {
+                ViewSnapshot& snap = kv.second;
+                if (snap.uiFbo) {
+                    if (QOpenGLExtraFunctions* gl = m_shareContext->extraFunctions()) {
+                        gl->glDeleteFramebuffers(1, &snap.uiFbo);
+                    }
+                    snap.uiFbo = 0;
+                }
+                if (snap.texture) {
+                    if (QOpenGLExtraFunctions* gl = m_shareContext->extraFunctions()) {
+                        gl->glDeleteTextures(1, &snap.texture);
+                    }
+                    snap.texture = 0;
+                }
+                // readySync was created in the raster context; drop the handle.
+                snap.readySync = nullptr;
+            }
+            m_shareContext->doneCurrent();
+        }
+        m_snapshots.clear();
+    }
+    delete m_guiSurface;
+    m_guiSurface = nullptr;
     delete m_renderSurface;
     m_renderSurface = nullptr;
     delete m_resourceSurface;
@@ -296,6 +331,7 @@ bool FlutterRenderer::presentView(const FlutterPresentViewInfo* info) {
     const bool found = m_views->withViewWindow(info->view_id, [&](QtWindow* win) {
         if (!win->isVisible() || !win->isExposed()) return;
 
+        std::lock_guard<std::mutex> presentLock(m_presentMutex);
         if (!ctx->makeCurrent(win)) {
             logW(kRender) << "present_view: makeCurrent failed for view" << info->view_id;
             ok = false;
@@ -381,6 +417,11 @@ bool FlutterRenderer::presentView(const FlutterPresentViewInfo* info) {
         gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
+        // Keep a snapshot of what is being presented so a resize event can
+        // repaint the window immediately with the last frame (stretched) while
+        // the engine renders the new-size frame.
+        captureSnapshot(info->view_id, ctx, physical.width(), physical.height());
+
         ctx->swapBuffers(win);
         // Restore the engine's offscreen surface for the next view / frame.
         if (m_renderSurface) ctx->makeCurrent(m_renderSurface);
@@ -392,4 +433,119 @@ bool FlutterRenderer::presentView(const FlutterPresentViewInfo* info) {
         return true;  // frame for a view that is already gone or being removed
     }
     return ok;
+}
+
+
+// --- Last-frame snapshot (resize flicker hiding) -----------------------------
+
+void FlutterRenderer::captureSnapshot(FlutterViewId viewId, QOpenGLContext* ctx,
+                                      int width, int height) {
+    if (!ctx || width <= 0 || height <= 0) return;
+    QOpenGLExtraFunctions* gl = ctx->extraFunctions();
+    if (!gl) return;
+
+    ViewSnapshot& snap = m_snapshots[viewId];
+    if (snap.texture == 0 || snap.width != width || snap.height != height) {
+        if (snap.readySync) {
+            gl->glDeleteSync(snap.readySync);
+            snap.readySync = nullptr;
+        }
+        if (snap.texture) gl->glDeleteTextures(1, &snap.texture);
+        gl->glGenTextures(1, &snap.texture);
+        gl->glBindTexture(GL_TEXTURE_2D, snap.texture);
+        gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        gl->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA,
+                         GL_UNSIGNED_BYTE, nullptr);
+        snap.width = width;
+        snap.height = height;
+        ++snap.generation;
+    }
+
+    // Copy the freshly composited back buffer (the default framebuffer with
+    // all layers drawn) into the snapshot texture.
+    gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    gl->glBindTexture(GL_TEXTURE_2D, snap.texture);
+    gl->glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+    gl->glBindTexture(GL_TEXTURE_2D, 0);
+
+    if (snap.readySync) gl->glDeleteSync(snap.readySync);
+    snap.readySync = gl->glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl->glFlush();
+}
+
+void FlutterRenderer::presentCachedView(FlutterViewId viewId, QtWindow* window) {
+    if (!window || !m_shareContext) return;
+    if (!window->isVisible() || !window->isExposed()) return;
+    const QSize physical = window->physicalPixelSize();
+    if (physical.isEmpty()) return;
+
+    std::lock_guard<std::mutex> lock(m_presentMutex);
+    auto it = m_snapshots.find(viewId);
+    if (it == m_snapshots.end()) return;
+    ViewSnapshot& snap = it->second;
+    if (!snap.texture || snap.width <= 0 || snap.height <= 0) return;
+
+    if (!m_shareContext->makeCurrent(window)) return;
+    QOpenGLExtraFunctions* gl = m_shareContext->extraFunctions();
+    if (!gl) {
+        m_shareContext->doneCurrent();
+        return;
+    }
+
+    if (snap.uiFbo == 0 || snap.uiFboGeneration != snap.generation) {
+        if (snap.uiFbo) gl->glDeleteFramebuffers(1, &snap.uiFbo);
+        gl->glGenFramebuffers(1, &snap.uiFbo);
+        gl->glBindFramebuffer(GL_FRAMEBUFFER, snap.uiFbo);
+        gl->glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                   GL_TEXTURE_2D, snap.texture, 0);
+        const GLenum status = gl->glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (status != GL_FRAMEBUFFER_COMPLETE) {
+            logW(kRender) << "snapshot FBO incomplete, status" << Qt::hex << status;
+            gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            gl->glDeleteFramebuffers(1, &snap.uiFbo);
+            snap.uiFbo = 0;
+            m_shareContext->doneCurrent();
+            return;
+        }
+        snap.uiFboGeneration = snap.generation;
+    }
+
+    // Wait on the GPU (without blocking the GUI thread) until the raster
+    // thread's copy into the snapshot texture has completed.
+    if (snap.readySync) gl->glWaitSync(snap.readySync, 0, GL_TIMEOUT_IGNORED);
+
+    gl->glDisable(GL_SCISSOR_TEST);
+    gl->glViewport(0, 0, physical.width(), physical.height());
+    gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, snap.uiFbo);
+    gl->glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    gl->glClear(GL_COLOR_BUFFER_BIT);
+    // Stretch the old frame over the whole new window: no black edges while
+    // the engine catches up with the new view metrics.
+    gl->glBlitFramebuffer(0, 0, snap.width, snap.height, 0, 0,
+                          physical.width(), physical.height(),
+                          GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    gl->glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    m_shareContext->swapBuffers(window);
+    m_shareContext->doneCurrent();
+}
+
+void FlutterRenderer::discardViewSnapshot(FlutterViewId viewId) {
+    std::lock_guard<std::mutex> lock(m_presentMutex);
+    auto it = m_snapshots.find(viewId);
+    if (it == m_snapshots.end()) return;
+    ViewSnapshot& snap = it->second;
+    if (m_shareContext && m_guiSurface && m_shareContext->makeCurrent(m_guiSurface)) {
+        if (QOpenGLExtraFunctions* gl = m_shareContext->extraFunctions()) {
+            if (snap.uiFbo) gl->glDeleteFramebuffers(1, &snap.uiFbo);
+            if (snap.texture) gl->glDeleteTextures(1, &snap.texture);
+        }
+        m_shareContext->doneCurrent();
+    }
+    m_snapshots.erase(it);
 }
