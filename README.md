@@ -4,7 +4,7 @@
 
 **English** | An experimental cross-platform host that owns native windows with Qt 6 `QWindow` and runs Flutter UI inside them through the Flutter Embedder C API, with single-engine multi-window (multi-view) support.
 
-![QFlutter running on Windows](docs/screenshot.png)
+![QFlutter running on Windows](docs/gifs/01_launch_interaction.gif)
 
 ---
 
@@ -27,6 +27,42 @@
 - One Flutter Engine drives multiple native windows via `FlutterEngineAddView` / `FlutterEngineRemoveView` and a `FlutterCompositor`; every window has its own `FlutterView`, input events and DPI;
 - Engine library, ICU data and `flutter_assets` are copied beside the executable at build time and auto-detected at startup;
 - Two Dart launch modes: JIT (`kernel_blob.bin`) and AOT (precompiled `app.so` snapshot), selected with `--mode auto|jit|aot`.
+
+## 功能演示 / Feature demos
+
+> 以下动图均由脚本驱动真实的 `QFlutter.exe` 并逐帧截取窗口画面合成（文字与状态均来自实际运行）。
+
+**启动与主窗口交互 / Launch & main-window interaction**
+
+![Launch and main-window interaction](docs/gifs/01_launch_interaction.gif)
+
+Flutter 画面铺满 Qt `QWindow`；鼠标悬停（`New Window` 按钮高亮）与点击（FAB 计数 0 → 3）通过 Qt 指针事件送入引擎。
+
+Flutter content fills the Qt `QWindow`; hover (the `New Window` button highlights) and clicks (FAB counter 0 → 3) are delivered to the engine as Qt pointer events.
+
+**窗口控制与视图铺满 / Window controls & fill-on-resize**
+
+![Window controls](docs/gifs/02_window_controls.gif)
+
+通过 `qflutter_window` 插件依次调用 `setSize(900, 600)`、`setSize(1280, 800)`、`center()`，再双击标题栏最大化/还原；每次窗口尺寸变化后 Flutter 视图重新布局并铺满客户区，界面上的 `Window size` 文本同步更新。
+
+The `qflutter_window` plugin calls `setSize(900, 600)`, `setSize(1280, 800)` and `center()`, then the title bar is double-clicked to maximize/restore; after every size change the Flutter view re-lays out to fill the client area and the on-screen `Window size` text updates.
+
+**单引擎多窗口 / One engine, multiple windows**
+
+![Single engine multi-window](docs/gifs/03_multi_window.gif)
+
+主窗口（View 0，紫色）点击 `New Window` 创建副窗口（View 1、View 2，橙色主题）；三个窗口共享同一个引擎但各自拥有独立页面树与计数器；在副窗口里点 `Close Window` 会调用 `FlutterEngineRemoveView` 移除对应视图并销毁窗口，主窗口仍可继续交互。
+
+`New Window` in the main window (View 0, purple) creates secondary windows (View 1 and View 2, orange theme). All windows share one engine but each keeps its own widget tree and counter; `Close Window` in a secondary window calls `FlutterEngineRemoveView`, removes that view and destroys the window, while the main window keeps running.
+
+**运行日志 / Runtime log**
+
+![Runtime log](docs/gifs/04_logs_lifecycle.gif)
+
+`logD/logI/logW/logE` 输出的真实日志：从 JIT 启动、引擎就绪、`view added 1`、`view removed 1`，到关闭主窗口后的引擎停止与 `exit code 0`；不同模块（`app` / `engine` / `view` / `window` / `platform`）用不同颜色区分。
+
+Real output of `logD/logI/logW/logE`: JIT startup, engine ready, `view added 1`, `view removed 1`, and after closing the main window the engine shutdown and `exit code 0`; each module (`app` / `engine` / `view` / `window` / `platform`) has its own colour.
 
 ## 架构 / Architecture
 
@@ -79,7 +115,7 @@ Engine callbacks are routed to the owning module through `FlutterEngineBaton` (t
 
 ## 多窗口方案 / Multi-window design
 
-![QFlutter multi-window](docs/screenshot_multi_window.png)
+![QFlutter multi-window](docs/gifs/03_multi_window.gif)
 
 **中文**
 
@@ -141,8 +177,11 @@ QFlutter/
 ├── plugins/qflutter_window/   # 窗口大小控制插件 (window size plugin)
 ├── flutter_embedder_sdk/      # include/embedder.h + lib/windows-x64/debug/{flutter_engine.dll, icudtl.dat}
 ├── docs/
-│   ├── screenshot.png              # 主窗口运行截图 (main window screenshot)
-│   └── screenshot_multi_window.png # 多窗口运行截图 (multi-window screenshot)
+│   └── gifs/                       # 功能演示动图 (feature demo GIFs)
+│       ├── 01_launch_interaction.gif   # 启动与主窗口交互 (launch & interaction)
+│       ├── 02_window_controls.gif      # 窗口缩放/居中/最大化 (window controls)
+│       ├── 03_multi_window.gif         # 单引擎多窗口 (multi-window)
+│       └── 04_logs_lifecycle.gif       # 运行日志与生命周期 (runtime log)
 └── CMakeLists.txt
 ```
 
