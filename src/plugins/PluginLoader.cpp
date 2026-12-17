@@ -1,6 +1,7 @@
 #include "plugins/PluginLoader.h"
 
 #include "log/log.h"
+#include "plugins/MouseCursorPlugin.h"
 #include "plugins/TextInputPlugin.h"
 #include "plugins/WindowPlugin.h"
 
@@ -22,6 +23,7 @@ int PluginLoader::loadBuiltins() {
     // another load(std::make_unique<...>()) call.
     if (load(std::make_unique<WindowPlugin>())) ++loaded;
     if (load(std::make_unique<TextInputPlugin>())) ++loaded;
+    if (load(std::make_unique<MouseCursorPlugin>())) ++loaded;
 
     if (loaded > 0) {
         logI(kPlatform) << "loaded" << loaded << "plugin(s):" << channels().join(QStringLiteral(", "));

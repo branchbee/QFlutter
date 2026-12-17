@@ -125,6 +125,7 @@ add_executable(qflutter
   src/FlutterPlatformChannel.cpp
   src/plugins/FlutterMethodCodec.cpp
   src/plugins/FlutterPlugin.cpp
+  src/plugins/MouseCursorPlugin.cpp
   src/plugins/PluginLoader.cpp
   src/plugins/TextInputPlugin.cpp
   src/plugins/WindowPlugin.cpp
@@ -141,6 +142,7 @@ add_executable(qflutter
   include/QtWindow.h
   include/plugins/FlutterPlugin.h
   include/plugins/FlutterMethodCodec.h
+  include/plugins/MouseCursorPlugin.h
   include/plugins/PluginLoader.h
   include/plugins/TextInputPlugin.h
   include/plugins/WindowPlugin.h

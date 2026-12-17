@@ -1,11 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:qflutter_window/qflutter_window.dart';
 
+import 'cursor_test_page.dart';
 import 'input_test_page.dart';
 
 /// Views that render the keyboard / IME input test page instead of the demo.
 final ValueNotifier<Set<int>> inputTestViews =
     ValueNotifier<Set<int>>(<int>{});
+
+/// Views that render the mouse-cursor test page instead of the demo.
+final ValueNotifier<Set<int>> cursorTestViews =
+    ValueNotifier<Set<int>>(<int>{});
+
+/// Build with `--dart-define=QFLUTTER_CURSOR_TEST=true` to show the cursor test
+/// page in every view (handy for verifying the plugin without navigating the
+/// demo). Defaults to false so the normal demo is shown.
+const bool kCursorTestMain = bool.fromEnvironment('QFLUTTER_CURSOR_TEST');
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -50,23 +60,31 @@ class _MultiViewAppState extends State<MultiViewApp>
   Widget build(BuildContext context) {
     final views = WidgetsBinding.instance.platformDispatcher.views.toList()
       ..sort((a, b) => a.viewId.compareTo(b.viewId));
-    return ValueListenableBuilder<Set<int>>(
-      valueListenable: inputTestViews,
-      builder: (context, testViews, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[inputTestViews, cursorTestViews]),
+      builder: (context, _) {
         return ViewCollection(
           views: <Widget>[
             for (final view in views)
               View(
                 key: ValueKey<int>(view.viewId),
                 view: view,
-                child: testViews.contains(view.viewId)
-                    ? InputTestPage(viewId: view.viewId)
-                    : FlutterDemoWindow(viewId: view.viewId),
+                child: _pageForView(view.viewId),
               ),
           ],
         );
       },
     );
+  }
+
+  Widget _pageForView(int viewId) {
+    if (kCursorTestMain || cursorTestViews.value.contains(viewId)) {
+      return CursorTestPage(viewId: viewId);
+    }
+    if (inputTestViews.value.contains(viewId)) {
+      return InputTestPage(viewId: viewId);
+    }
+    return FlutterDemoWindow(viewId: viewId);
   }
 }
 
@@ -196,6 +214,19 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
+  Future<void> _openCursorTestWindow() async {
+    try {
+      final viewId = await QFlutterWindow.openWindow(
+        width: 760,
+        height: 680,
+        title: 'QFlutter Cursor Test',
+      );
+      cursorTestViews.value = <int>{...cursorTestViews.value, viewId};
+    } on QFlutterWindowException catch (error) {
+      _showError(error);
+    }
+  }
+
   Future<void> _closeWindow() async {
     try {
       await QFlutterWindow.closeWindow(_viewId);
@@ -268,6 +299,11 @@ class _MyHomePageState extends State<MyHomePage> {
               onPressed: _openInputTestWindow,
               icon: const Icon(Icons.keyboard_alt_outlined),
               label: const Text('输入测试窗口 / IME Test'),
+            ),
+            FilledButton.icon(
+              onPressed: _openCursorTestWindow,
+              icon: const Icon(Icons.mouse_outlined),
+              label: const Text('光标测试 / Cursor Test'),
             ),
             FilledButton.tonal(
               onPressed: () => _resizeWindow(900, 600),
