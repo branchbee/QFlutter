@@ -5,6 +5,7 @@
 
 #include <QMetaObject>
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -107,9 +108,32 @@ FlutterVsyncScheduler::Step FlutterVsyncScheduler::computeStepLocked() {
         const uint64_t grace = m_nextTickNs + interval;
         if (now >= grace) {
             m_nextTickNs = 0;
+            m_lastTickNs = 0;
             return step;
         }
         step.waitUntilNs = grace;
+        return step;
+    }
+
+    if (m_interactive.load(std::memory_order_relaxed)) {
+        // Interactive resize: deliver as soon as one refresh interval has
+        // passed since the previous frame, instead of waiting for the next
+        // grid point. Requests arrive after a frame finished (metrics ->
+        // schedule -> frame request), so this removes up to a full interval of
+        // phase wait per resize step while still capping at display refresh.
+        const uint64_t earliest = m_lastTickNs ? (m_lastTickNs + interval) : now;
+        if (now >= earliest) {
+            step.hasTick = true;
+            step.batons.assign(m_batons.begin(), m_batons.end());
+            m_batons.clear();
+            step.frameStartNs = now;
+            step.frameTargetNs = now + interval;
+            m_lastTickNs = now;
+            m_nextTickNs = now + interval;
+        } else {
+            step.waitUntilNs = earliest;
+            m_nextTickNs = earliest;
+        }
         return step;
     }
 
@@ -126,6 +150,7 @@ FlutterVsyncScheduler::Step FlutterVsyncScheduler::computeStepLocked() {
         uint64_t next = m_nextTickNs + interval;
         if (next <= now) next = now + interval;  // skip missed ticks after a stall
         m_nextTickNs = next;
+        m_lastTickNs = now;
     } else {
         step.waitUntilNs = m_nextTickNs;
     }
@@ -136,6 +161,7 @@ void FlutterVsyncScheduler::publishTick(std::vector<intptr_t> batons,
                                         uint64_t frameStartNs,
                                         uint64_t frameTargetNs) {
     bool post = false;
+    std::vector<quintptr> wakeTargets;
     {
         QMutexLocker locker(&m_mutex);
         if (m_stop) {
@@ -145,15 +171,50 @@ void FlutterVsyncScheduler::publishTick(std::vector<intptr_t> batons,
             return;
         }
         m_ready.push_back(ReadyTick{std::move(batons), frameStartNs, frameTargetNs});
+        wakeTargets = m_wakeupWindows;
         if (!m_readyPosted) {
             m_readyPosted = true;
             post = true;
         }
     }
+    // Wake the GUI thread through the native window when possible: posted
+    // window messages are dispatched by Windows' modal resize loop, unlike
+    // Qt queued events/timers.
+#ifdef Q_OS_WIN
+    for (quintptr handle : wakeTargets) {
+        if (handle) {
+            ::PostMessageW(reinterpret_cast<HWND>(handle), kFlutterVsyncWakeMessage, 0, 0);
+        }
+    }
+#else
+    Q_UNUSED(wakeTargets);
+#endif
     if (post && m_context) {
         QMetaObject::invokeMethod(
             m_context, [this] { deliverReadyOnPlatformThread(); }, Qt::QueuedConnection);
     }
+}
+
+void FlutterVsyncScheduler::addWakeupWindow(quintptr handle) {
+    if (!handle) return;
+    QMutexLocker locker(&m_mutex);
+    if (std::find(m_wakeupWindows.begin(), m_wakeupWindows.end(), handle) ==
+        m_wakeupWindows.end()) {
+        m_wakeupWindows.push_back(handle);
+    }
+}
+
+void FlutterVsyncScheduler::removeWakeupWindow(quintptr handle) {
+    if (!handle) return;
+    QMutexLocker locker(&m_mutex);
+    m_wakeupWindows.erase(
+        std::remove(m_wakeupWindows.begin(), m_wakeupWindows.end(), handle),
+        m_wakeupWindows.end());
+}
+
+void FlutterVsyncScheduler::setInteractiveMode(bool interactive) {
+    m_interactive.store(interactive, std::memory_order_relaxed);
+    wakeThread();
 }
 
 void FlutterVsyncScheduler::deliverReadyOnPlatformThread() {
@@ -163,6 +224,24 @@ void FlutterVsyncScheduler::deliverReadyOnPlatformThread() {
         m_readyPosted = false;
         if (m_stop) return;  // shutdown() flushes the ticks itself
         ticks.swap(m_ready);
+    }
+    if (!m_engine) return;
+    for (const ReadyTick& tick : ticks) {
+        for (intptr_t baton : tick.batons) {
+            m_engine->sendVsync(baton, tick.frameStartNs, tick.frameTargetNs);
+        }
+    }
+}
+
+void FlutterVsyncScheduler::deliverPendingOnPlatformThread() {
+    std::deque<ReadyTick> ticks;
+    {
+        QMutexLocker locker(&m_mutex);
+        if (m_stop || m_ready.empty()) return;
+        ticks.swap(m_ready);
+        // The already-posted queued delivery will find m_ready empty and
+        // no-op; a later tick may post a fresh one because the flag is clear.
+        m_readyPosted = false;
     }
     if (!m_engine) return;
     for (const ReadyTick& tick : ticks) {
@@ -188,6 +267,8 @@ void FlutterVsyncScheduler::shutdown() {
         ready.swap(m_ready);
         m_readyPosted = false;
         m_nextTickNs = 0;
+        m_lastTickNs = 0;
+        m_wakeupWindows.clear();
     }
     if (!m_engine) return;
 

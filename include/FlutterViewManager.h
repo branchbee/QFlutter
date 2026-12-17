@@ -15,6 +15,7 @@ class QtWindow;
 class QtWindowManager;
 class FlutterEngineManager;
 class FlutterRenderer;
+class FlutterVsyncScheduler;
 
 // The implicit view is assigned view id 0 by the embedder engine.
 inline constexpr FlutterViewId kImplicitViewId = 0;
@@ -53,6 +54,10 @@ public:
     /// Optional renderer used to repaint the previous frame synchronously when
     /// a window is resized/exposed (hides black edges during live resize).
     void setRenderer(FlutterRenderer* renderer) { m_renderer = renderer; }
+    /// Optional vsync scheduler pumped synchronously from window resize
+    /// handling so frames keep flowing while the native modal resize loop
+    /// stalls Qt's event queue.
+    void setVsyncScheduler(FlutterVsyncScheduler* vsync) { m_vsync = vsync; }
     /// Runs fn(window) while holding the view table lock (used by the renderer
     /// when presenting, so the window cannot be destroyed mid-frame). Returns
     /// false if the view is unknown or being removed.
@@ -73,6 +78,12 @@ private:
         bool added = false;
         bool removing = false;
         bool pointerAdded = false;
+        // Last metrics pushed to the engine (dedupe repeated resize/expose
+        // notifications for an unchanged size).
+        bool hasMetrics = false;
+        size_t lastWidth = 0;
+        size_t lastHeight = 0;
+        qreal lastPixelRatio = 0.0;
     };
     using ViewPtr = std::shared_ptr<ViewEntry>;
 
@@ -88,6 +99,7 @@ private:
     ViewPtr findView(FlutterViewId viewId);
     void attachWindow(QtWindow* win, FlutterViewId viewId, bool implicit);
     FlutterWindowMetricsEvent makeMetrics(QtWindow* win, FlutterViewId viewId) const;
+    void unregisterWindowHandle(QtWindow* win);
 
     void onViewAdded(FlutterViewId viewId, bool added);
     void onViewRemoved(FlutterViewId viewId, bool removed);
@@ -97,6 +109,7 @@ private:
 
     FlutterEngineManager* m_engine = nullptr;
     FlutterRenderer* m_renderer = nullptr;
+    FlutterVsyncScheduler* m_vsync = nullptr;
     QtWindowManager* m_windows = nullptr;
     QObject* m_owner = nullptr;
     QtWindow* m_mainWindow = nullptr;
@@ -104,5 +117,6 @@ private:
     QMutex m_viewsMutex;
     std::map<FlutterViewId, ViewPtr> m_views;
     QHash<QtWindow*, FlutterViewId> m_windowViews;
+    QHash<QtWindow*, quintptr> m_windowHandles;  // native handle registered with scheduler
     FlutterViewId m_nextViewId = 1;
 };

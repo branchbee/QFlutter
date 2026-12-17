@@ -36,6 +36,19 @@ public:
 signals:
     void metricsChanged();
     void windowClosing();
+    /// Emitted on the GUI thread when the platform should hand due vsync
+    /// ticks to the engine right away. While Windows runs its modal move/size
+    /// loop, Qt's queued events and timers are stalled, so the native window
+    /// proc pumps this itself (WM_TIMER / mouse messages) to keep Flutter
+    /// rendering live during an interactive resize.
+    void vsyncPumpRequested();
+
+    /// Emitted with the current winId when the native window is shown or
+    /// recreated (0 when it is being destroyed), so the scheduler can post
+    /// wakeup messages to it.
+    void nativeHandleChanged(quintptr handle);
+    /// Emitted when Windows enters/exits its modal size/move loop.
+    void nativeInteractiveResize(bool active);
 
     // phase uses FlutterPointerPhase values: kUp=1, kDown=2, kMove=3,
     // kAdd=4, kRemove=5, kHover=6. buttons uses the mouse button bitmask.
@@ -62,6 +75,9 @@ protected:
 private:
     QPointF m_lastMousePosition;
     qint64 m_viewId = -1;
+#ifdef Q_OS_WIN
+    bool m_inSizeMove = false;
+#endif
 
     // State for QInputMethodQueryEvent (Qt::Im* queries).
     bool m_imeEnabled = false;

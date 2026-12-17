@@ -110,6 +110,7 @@ QFlutterApplication::QFlutterApplication(QGuiApplication& qtApp, QObject* parent
 
     m_renderer.setViewManager(&m_viewManager);
     m_viewManager.setRenderer(&m_renderer);
+    m_viewManager.setVsyncScheduler(&m_vsync);
     m_baton.renderer = &m_renderer;
     m_baton.vsync = &m_vsync;
     m_baton.taskRunner = &m_taskRunner;

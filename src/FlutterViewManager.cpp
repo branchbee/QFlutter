@@ -1,6 +1,7 @@
 #include "FlutterViewManager.h"
 #include "FlutterEngineManager.h"
 #include "FlutterRenderer.h"
+#include "FlutterVsyncScheduler.h"
 #include "QtWindow.h"
 #include "QtWindowManager.h"
 #include "log/log.h"
@@ -47,6 +48,7 @@ void FlutterViewManager::onEngineStarted() {
             it->second->added = true;
             it->second->removing = false;
             it->second->pointerAdded = false;
+            it->second->hasMetrics = false;
         }
     }
     sendMetrics(kImplicitViewId, m_mainWindow);
@@ -89,12 +91,43 @@ FlutterWindowMetricsEvent FlutterViewManager::makeMetrics(QtWindow* win,
 void FlutterViewManager::attachWindow(QtWindow* win, FlutterViewId viewId, bool implicit) {
     if (!win) return;
     QObject::connect(win, &QtWindow::metricsChanged, m_owner, [this, viewId, win] {
-        // Cover newly exposed window area synchronously with the last frame
-        // (stretched) before telling the engine about the new size, so live
+        // Tell the engine about the new size first so it can start producing
+        // the resized frame as early as possible, then cover the newly exposed
+        // window area synchronously with the last frame (stretched) so live
         // resizing does not flash black on the edges.
-        if (m_renderer) m_renderer->presentCachedView(viewId, win);
         sendMetrics(viewId, win);
+        if (m_renderer) m_renderer->presentCachedView(viewId, win);
+        // Hands over any vsync tick that became due while the GUI thread was
+        // busy (or inside Windows' modal resize loop) right away.
+        if (m_vsync) m_vsync->deliverPendingOnPlatformThread();
     });
+    // Native window proc pumps vsync during the modal move/size loop, where
+    // Qt's queued events (and thus normal vsync delivery) are stalled.
+    QObject::connect(win, &QtWindow::vsyncPumpRequested, m_owner, [this] {
+        if (m_vsync) m_vsync->deliverPendingOnPlatformThread();
+    });
+    QObject::connect(win, &QtWindow::nativeHandleChanged, m_owner,
+                     [this, win](quintptr handle) {
+                         if (!m_vsync) return;
+                         quintptr previous = 0;
+                         {
+                             QMutexLocker locker(&m_viewsMutex);
+                             previous = m_windowHandles.value(win, 0);
+                             if (handle) {
+                                 m_windowHandles.insert(win, handle);
+                             } else {
+                                 m_windowHandles.remove(win);
+                             }
+                         }
+                         if (previous && previous != handle) {
+                             m_vsync->removeWakeupWindow(previous);
+                         }
+                         if (handle) m_vsync->addWakeupWindow(handle);
+                     });
+    QObject::connect(win, &QtWindow::nativeInteractiveResize, m_owner,
+                     [this](bool active) {
+                         if (m_vsync) m_vsync->setInteractiveMode(active);
+                     });
     QObject::connect(win, &QtWindow::pointerEvent, m_owner,
             [this, viewId, win](double x, double y, int phase, int buttons,
                                 double scrollX, double scrollY) {
@@ -258,6 +291,7 @@ void FlutterViewManager::cleanupView(FlutterViewId viewId) {
         if (entry && entry->window) m_windowViews.remove(entry->window);
     }
     if (m_renderer) m_renderer->discardViewSnapshot(viewId);
+    if (entry && entry->window) unregisterWindowHandle(entry->window);
     if (entry && entry->window && entry->window != m_mainWindow) {
         QtWindow* win = entry->window;
         entry->window = nullptr;
@@ -266,6 +300,16 @@ void FlutterViewManager::cleanupView(FlutterViewId viewId) {
     } else if (entry) {
         logD(kView) << "view state released" << viewId;
     }
+}
+
+void FlutterViewManager::unregisterWindowHandle(QtWindow* win) {
+    if (!win || !m_vsync) return;
+    quintptr handle = 0;
+    {
+        QMutexLocker locker(&m_viewsMutex);
+        handle = m_windowHandles.take(win);
+    }
+    if (handle) m_vsync->removeWakeupWindow(handle);
 }
 
 void FlutterViewManager::clearAll() {
@@ -302,6 +346,7 @@ void FlutterViewManager::clearAll() {
         logD(kView) << "no secondary windows to clear on shutdown";
     }
     for (QtWindow* win : toDelete) {
+        unregisterWindowHandle(win);
         if (m_windows) m_windows->destroyWindow(win);
     }
 }
@@ -338,6 +383,9 @@ void FlutterViewManager::removeViewCallback(const FlutterRemoveViewResult* resul
 
 void FlutterViewManager::sendMetrics(FlutterViewId viewId, QtWindow* win) {
     if (!win || !m_engine || !m_engine->isRunning()) return;
+    if (!win->isExposed()) return;
+    if (win->physicalPixelSize().isEmpty()) return;
+    const FlutterWindowMetricsEvent metrics = makeMetrics(win, viewId);
     {
         QMutexLocker locker(&m_viewsMutex);
         auto it = m_views.find(viewId);
@@ -345,10 +393,21 @@ void FlutterViewManager::sendMetrics(FlutterViewId viewId, QtWindow* win) {
             it->second->removing) {
             return;
         }
+        ViewEntry* entry = it->second.get();
+        if (entry->hasMetrics && entry->lastWidth == metrics.width &&
+            entry->lastHeight == metrics.height &&
+            qFuzzyCompare(entry->lastPixelRatio, metrics.pixel_ratio)) {
+            // Resize and expose notifications often fire back-to-back for the
+            // same geometry; pushing the same metrics again only makes the
+            // engine schedule a redundant frame.
+            return;
+        }
+        entry->hasMetrics = true;
+        entry->lastWidth = metrics.width;
+        entry->lastHeight = metrics.height;
+        entry->lastPixelRatio = metrics.pixel_ratio;
     }
-    if (!win->isExposed()) return;
-    if (win->physicalPixelSize().isEmpty()) return;
-    m_engine->sendWindowMetrics(makeMetrics(win, viewId));
+    m_engine->sendWindowMetrics(metrics);
 }
 
 void FlutterViewManager::sendFocus(FlutterViewId viewId, QtWindow* win) {

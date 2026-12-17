@@ -1,4 +1,5 @@
 #include "QtWindow.h"
+#include "FlutterVsyncScheduler.h"
 #include "log/log.h"
 #include <QSurfaceFormat>
 #include <QScreen>
@@ -24,6 +25,14 @@ constexpr int kPointerHover = 6;
 
 // Flutter's desktop scroll convention: one wheel notch scrolls ~53 logical pixels.
 constexpr double kScrollPixelsPerNotch = 53.0;
+
+#ifdef Q_OS_WIN
+// Win32 timer that pumps pending vsync ticks on the GUI thread while Windows
+// runs its modal move/size loop. WM_TIMER is dispatched by that native loop
+// directly, whereas Qt's queued events and timers do not run until it exits.
+constexpr UINT_PTR kSizeMovePumpTimerId = 0x5146;
+constexpr UINT kSizeMovePumpIntervalMs = 8;
+#endif
 
 }  // namespace
 
@@ -72,10 +81,56 @@ bool QtWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* 
 #ifdef Q_OS_WIN
     if (eventType == "windows_generic_MSG" || eventType == "windows_dispatcher_MSG") {
         auto* msg = static_cast<MSG*>(message);
-        if (msg && msg->message == WM_CLOSE) {
-            // Shut the engine down while the native window still exists.
-            logD(kWindow) << "WM_CLOSE received for window" << title();
-            emit windowClosing();
+        if (msg) {
+            switch (msg->message) {
+            case WM_CLOSE:
+                // Shut the engine down while the native window still exists.
+                logD(kWindow) << "WM_CLOSE received for window" << title();
+                if (m_inSizeMove) {
+                    m_inSizeMove = false;
+                    if (msg->hwnd) ::KillTimer(msg->hwnd, kSizeMovePumpTimerId);
+                    emit nativeInteractiveResize(false);
+                }
+                emit windowClosing();
+                break;
+            case kFlutterVsyncWakeMessage:
+                // Posted by the vsync scheduler: deliver due ticks now on the
+                // GUI thread (works inside the native modal resize loop).
+                emit vsyncPumpRequested();
+                if (result) *result = 0;
+                return true;
+            case WM_ENTERSIZEMOVE:
+                m_inSizeMove = true;
+                emit nativeInteractiveResize(true);
+                if (msg->hwnd) {
+                    ::SetTimer(msg->hwnd, kSizeMovePumpTimerId,
+                               kSizeMovePumpIntervalMs, nullptr);
+                }
+                emit vsyncPumpRequested();
+                break;
+            case WM_EXITSIZEMOVE:
+                if (m_inSizeMove) {
+                    m_inSizeMove = false;
+                    if (msg->hwnd) ::KillTimer(msg->hwnd, kSizeMovePumpTimerId);
+                    emit nativeInteractiveResize(false);
+                    // Flush whatever became ready for the final size.
+                    emit vsyncPumpRequested();
+                }
+                break;
+            case WM_TIMER:
+                if (m_inSizeMove && msg->wParam == kSizeMovePumpTimerId) {
+                    emit vsyncPumpRequested();
+                    if (result) *result = 0;
+                    return true;
+                }
+                break;
+            case WM_SIZE:
+            case WM_MOUSEMOVE:
+                if (m_inSizeMove) emit vsyncPumpRequested();
+                break;
+            default:
+                break;
+            }
         }
     }
 #endif
@@ -162,6 +217,9 @@ bool QtWindow::event(QEvent* e) {
                e->type() == QEvent::WindowStateChange) {
         // Surface size or exposure may have changed; keep Flutter's view in sync
         // so its frame always covers the whole window.
+        if (e->type() == QEvent::Show || e->type() == QEvent::WinIdChange) {
+            emit nativeHandleChanged(static_cast<quintptr>(winId()));
+        }
         emit metricsChanged();
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     } else if (e->type() == QEvent::DevicePixelRatioChange) {
