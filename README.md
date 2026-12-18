@@ -28,6 +28,66 @@
 - Engine library, ICU data and `flutter_assets` are copied beside the executable at build time and auto-detected at startup;
 - Two Dart launch modes: JIT (`kernel_blob.bin`) and AOT (precompiled `app.so` snapshot), selected with `--mode auto|jit|aot`.
 
+## 主要功能 / Main features
+
+**中文**
+
+- **单引擎多窗口**：一个 `FlutterEngine` 通过 `FlutterEngineAddView` / `FlutterEngineRemoveView` + `FlutterCompositor` 驱动多个 Qt `QWindow`，每个窗口拥有独立 `FlutterView`、页面树、DPI 与输入；`qflutter/window` 提供 `openWindow` / `closeWindow` / `getSize` / `setSize` / `setMinSize` / `center`。
+- **外部纹理（Texture）**：`TextureManager` + `TexturePlugin` + `TextureDemoRenderer` 在 GUI 线程用 `QPainter` 逐帧绘制 RGBA8888，经引擎光栅线程上传为 OpenGL 外部纹理，显示到 Flutter `Texture` 控件；测试页可切换分辨率（192 / 256 / 320）、帧率（15 / 30 / 60）、暂停 / 重建，并显示原生帧、已提交帧、GL 上传次数与状态。
+- **WebView2 离屏外部纹理**：`WebViewTexture` + `WebTexturePlugin` 把无可见窗口的 WebView2 合成到 DirectComposition Visual，用 `Windows.Graphics.Capture` 在 GPU 上捕获，再经 `TextureManager::submitRgbaFrame` 零额外拷贝交给 Flutter `Texture`；首页默认 `https://cn.bing.com/`，支持输入 URL、切回内置演示页、切换纹理尺寸（960×540 / 1280×720 / 640×360）、鼠标移动 / 左右键 / 中键 / 滚轮转发与完整遥测。
+- **键盘与 IME 输入**：`TextInputPlugin` 接入系统输入法（组合输入预编辑、候选、选区、密码框、多行换行、Tab 切换焦点），并把按键事件转发给所有宿主窗口（方向键、Shift 选区、Home / End、Ctrl+A/C/X/V 等）。
+- **鼠标光标**：`MouseCursorPlugin` 把 `SystemMouseCursors` 映射为 Qt 光标（手型、I 型、缩放箭头、隐藏等）。
+- **编解码器**：完整实现 `StandardMessageCodec` 与 `JSONMessageCodec`，内置自测页通过 `qflutter/codec/standard` 与 `qflutter/codec/json` 回显校验（35 + 24 项全部通过）。
+- **生命周期与系统设置**：`LifecyclePlugin` + `SettingsPlugin` 同步 `resumed` / `inactive` / `hidden`、系统深浅色、文字缩放与 24 小时制。
+- **Flutter + Flame 小游戏**：内置 Brick Breaker（砖块破坏者），包含挡板、多球、道具、暂停与关卡，验证 Flutter 渲染栈在嵌入器上的表现。
+- **运行日志与窗口控制**：分模块彩色日志（`app` / `engine` / `view` / `window` / `platform` 等）、窗口缩放 / 居中 / 最大化、关闭窗口时干净退出。
+
+**English**
+
+- **One engine, multiple windows**: one `FlutterEngine` drives several Qt `QWindow`s through `FlutterEngineAddView` / `FlutterEngineRemoveView` and a `FlutterCompositor`; each window has its own `FlutterView`, widget tree, DPI and input. `qflutter/window` exposes `openWindow` / `closeWindow` / `getSize` / `setSize` / `setMinSize` / `center`.
+- **External textures**: `TextureManager` + `TexturePlugin` + `TextureDemoRenderer` paint RGBA8888 frames with `QPainter` on the GUI thread; the engine raster thread uploads them as an OpenGL external texture shown in a Flutter `Texture` widget. The test page switches resolution (192 / 256 / 320), fps (15 / 30 / 60), pause / recreate and reports native frames, submitted frames, GL uploads and state.
+- **WebView2 offscreen external texture**: `WebViewTexture` + `WebTexturePlugin` compose a windowless WebView2 into a DirectComposition visual, capture it on the GPU with `Windows.Graphics.Capture` and hand the frame over with zero extra copy via `TextureManager::submitRgbaFrame`. The homepage defaults to `https://cn.bing.com/`; it supports arbitrary URLs, switching back to the bundled demo page, texture sizes (960x540 / 1280x720 / 640x360), mouse move / buttons / wheel forwarding and full telemetry.
+- **Keyboard & IME input**: `TextInputPlugin` wires the system IME (pre-edit, candidates, selection, password fields, multiline, Tab focus traversal) and forwards key events to every host window (arrows, Shift selection, Home / End, Ctrl+A/C/X/V, ...).
+- **Mouse cursors**: `MouseCursorPlugin` maps `SystemMouseCursors` onto Qt cursors (click, text, resize arrows, none, ...).
+- **Codecs**: full `StandardMessageCodec` and `JSONMessageCodec` implementations; the built-in test page round-trips 35 + 24 cases through `qflutter/codec/standard` and `qflutter/codec/json`.
+- **Lifecycle & system settings**: `LifecyclePlugin` + `SettingsPlugin` report `resumed` / `inactive` / `hidden`, light / dark theme, text scale factor and 24-hour clock.
+- **Flutter + Flame mini game**: a built-in Brick Breaker (paddle, multi-ball, power-ups, pause, levels) exercising the Flutter rendering stack on the embedder.
+- **Logging & window control**: per-module coloured logs, resize / center / maximize and a clean shutdown.
+
+### 截图 / Screenshots
+
+以下截图均由真实 `QFlutter.exe` 运行时截取（1:1 逻辑像素）。All screenshots are captured from the real `QFlutter.exe` at 1:1 logical pixels.
+
+**主窗口与功能入口 / Main window** — 小游戏、纹理测试、WebView 纹理、新窗口、IME、光标、编解码、生命周期 / 设置与窗口尺寸控制。
+
+![Main window](docs/images/01_main_window.png)
+
+**外部纹理测试 / External texture test** — `QPainter` 原生逐帧绘制 → `TextureManager` → 引擎光栅线程上传 OpenGL 外部纹理；遥测实时增长。
+
+![External texture test](docs/images/02_texture_test.png)
+
+**WebView2 离屏外部纹理 / WebView2 offscreen texture** — 默认首页 `https://cn.bing.com/` 在 Flutter `Texture` 中实时渲染并可点击交互；右侧显示 WebView2 版本、像素格式、捕获帧、已提交、GL 上传、回读耗时与帧率等真实遥测（图中为自动 `--no-sandbox` 回退时的运行画面）。
+
+![WebView2 texture](docs/images/03_webview_texture.png)
+
+**砖块破坏者 / Brick Breaker (Flutter + Flame)**
+
+![Brick Breaker](docs/images/04_brick_breaker.png)
+
+**键盘 / IME 输入测试 / Keyboard & IME input test**
+
+![IME input test](docs/images/05_input_ime.png)
+
+**编解码测试 / Codec test** — `StandardMessageCodec` 35 项与 `JSONMessageCodec` 24 项回显校验全部通过。
+
+![Codec test](docs/images/06_codec_test.png)
+
+**生命周期与系统设置 / Lifecycle & settings**
+
+![Lifecycle & settings](docs/images/07_system_test.png)
+
+> 交互动图见下一节「功能演示 / Feature demos」。
+
 ## 功能演示 / Feature demos
 
 > 以下动图均由脚本驱动真实的 `QFlutter.exe` 并逐帧截取窗口画面合成（文字与状态均来自实际运行）。
@@ -105,6 +165,7 @@ FlutterVsyncScheduler    FlutterPlatformChannel
 | `LifecyclePlugin` | 应用生命周期插件：实现 `flutter/lifecycle` 通道（StringCodec），监听所有 `QtWindow` 的可见/最小化/焦点状态，通过 `AppLifecycleTracker` 计算应用状态（有焦点→`resumed`、仅可见→`inactive`、全部隐藏/最小化→`hidden`），在下一事件循环轮次合并发送 `AppLifecycleState.*`，避免窗口间切换焦点时出现瞬态 `inactive`；引擎启动时推送初始状态 |
 | `SettingsPlugin` | 系统设置插件：实现 `flutter/settings` 通道（JSONMessageCodec），按 Windows 嵌入器语义读取系统深浅色（`AppsUseLightTheme` / 高对比度窗口亮度）、无障碍文字缩放（`TextScaleFactor`）与 24 小时制（`LOCALE_STIMEFORMAT`），编码为 `{textScaleFactor, alwaysUse24HourFormat, platformBrightness}` JSON 推送给引擎；引擎启动时发送并在值变化时每秒轮询重发 |
 | `TexturePlugin` / `TextureDemoRenderer` | 外部纹理演示插件：实现 `qflutter/texture` 通道（`createTexture` / `destroyTexture` / `setPlaying` / `getInfo`，默认 256×256、30fps，尺寸 16..1024、帧率 1..120），每个纹理由 GUI 线程 `QTimer` 驱动，`TextureDemoRenderer` 用 `QPainter` 绘制动画帧（星环、旋转光带、轨道光点、扫描线、原生文字与帧号）到 `QImage(RGBA8888)`，再经 `TextureManager` 显示到 Flutter `Texture(textureId: id)`；停止引擎前在 `onEngineStopping` 中停止计时器并注销全部纹理 |
+| `WebViewTexture` / `WebTexturePlugin` | WebView2 离屏外部纹理：动态加载 `WebView2Loader.dll`，用 `ICoreWebView2Environment3::CreateCoreWebView2CompositionController` 在隐藏宿主窗口上创建离屏 WebView2（无可见浏览器窗口），把 WebView2 Visual 挂到 WinRT DirectComposition `ContainerVisual`（`RasterizationScale=1`、`BoundsMode=USE_RAW_PIXELS`，1 CSS px = 1 捕获像素），再用 `Windows.Graphics.Capture` 的 `GraphicsCaptureItem::CreateFromVisual` + `Direct3D11CaptureFramePool`（RGBA8、2 缓冲）在 GPU 上捕获；GUI 线程 4ms `QTimer` 轮询 `TryGetNextFrame`（不做事件回调跨线程封送），D3D11 staging 纹理 `CopyResource` + `Map` 回读（仅 BGRA8 时顺带 swizzle），紧密 RGBA8888 经 `TextureManager::submitRgbaFrame` 零额外拷贝移交引擎光栅线程上传 OpenGL；`qflutter/webtexture` 通道提供 `createWebTexture` / `destroyWebTexture` / `loadUrl` / `loadHtml` / `sendMouse` / `getInfo`，鼠标移动/按键/滚轮用 `SendMouseInput` 转发（纹理像素坐标）。受限环境中沙箱渲染进程无法启动时自动以 `--no-sandbox` + 独立用户数据目录重试一次并记录 `sandboxFallback`；全程不编码 PNG/JPEG、不截屏、不创建屏幕窗口 |
 | `StandardMessageCodec` / `JSONMessageCodec` | 通用消息编解码器：完整实现 Dart `StandardMessageCodec`（null / bool / int32 / int64 / float64 / String / Uint8List / Int32List / Int64List / Float32List / Float64List / List / Map（任意键），含对齐与小端字节序）与 `JSONMessageCodec`（UTF-8 JSON，保留 int/double 与 -0.0 区分，校验非法 UTF-8 / JSON），顶层 null 按 Dart 约定编码为 null 消息 |
 | `CodecTestPlugin` | 编解码测试插件：为 `qflutter/codec/standard`（StandardMessageCodec）与 `qflutter/codec/json`（JSONMessageCodec）两个 BasicMessageChannel 提供回显（解码来包后按对应编码回发），配合测试页验证宿主与 Dart 编解码互通 |
 | `FlutterPlugin` / `FlutterMethodCodec` / `FlutterJSONMethodCodec` | 插件基类，以及基于 `StandardMessageCodec` 流式 `Reader` / `Writer` 的 `StandardMethodCodec`（`FlutterMethodCall` 保留完整 `FlutterValue` 参数并提供 `number` / `string` / `boolean` 等兼容访问器）与基于 `JSONMessageCodec` 的 `JSONMethodCodec` |
@@ -133,6 +194,7 @@ The host is split into logical modules (separate `.h/.cpp` files in one executab
 | `LifecyclePlugin` | Application lifecycle plugin implementing the `flutter/lifecycle` channel (StringCodec): watches every `QtWindow`'s visible/minimized/focus state, derives the app state through `AppLifecycleTracker` (focused -> `resumed`, visible only -> `inactive`, all hidden/minimized -> `hidden`) and pushes `AppLifecycleState.*` coalesced on the next event-loop turn so switching focus between the app's windows does not emit a transient `inactive`; sends the initial state when the engine starts |
 | `SettingsPlugin` | System settings plugin implementing the `flutter/settings` channel (JSONMessageCodec): reads the Windows light/dark preference (`AppsUseLightTheme` / high-contrast window luminance), accessibility text scale (`TextScaleFactor`) and 24-hour clock (`LOCALE_STIMEFORMAT`) like the Windows embedder, encodes them as the `{textScaleFactor, alwaysUse24HourFormat, platformBrightness}` JSON object the engine expects, sends them when the engine starts and re-sends on change (polled once per second) |
 | `TexturePlugin` / `TextureDemoRenderer` | External-texture demo plugin implementing the `qflutter/texture` channel (`createTexture` / `destroyTexture` / `setPlaying` / `getInfo`; defaults 256x256 @ 30fps, sizes 16..1024, fps 1..120). Each texture is driven by a GUI-thread `QTimer`; `TextureDemoRenderer` paints an animated frame (neon ring, rotating sweep, orbiting beads, scan line, native text and frame number) with `QPainter` into a `QImage(RGBA8888)` that `TextureManager` exposes to Flutter via `Texture(textureId: id)`. `onEngineStopping` stops the timers and unregisters every texture before the engine stops |
+| `WebViewTexture` / `WebTexturePlugin` | WebView2 offscreen external texture: dynamically loads `WebView2Loader.dll`, creates an offscreen WebView2 through `ICoreWebView2Environment3::CreateCoreWebView2CompositionController` on a hidden host window (no on-screen browser window) and attaches its visual to a WinRT DirectComposition `ContainerVisual` (`RasterizationScale=1`, `BoundsMode=USE_RAW_PIXELS`, so 1 CSS px = 1 captured px); captures it on the GPU with `Windows.Graphics.Capture` (`GraphicsCaptureItem::CreateFromVisual` + `Direct3D11CaptureFramePool`, RGBA8, 2 buffers). A GUI-thread 4ms `QTimer` polls `TryGetNextFrame` (no cross-thread event handler marshaling); frames are copied into a cached D3D11 staging texture (`CopyResource` + `Map`, swizzling only when BGRA8), packed tightly and handed over with zero extra copy via `TextureManager::submitRgbaFrame` for GL upload on the engine raster thread. The `qflutter/webtexture` channel exposes `createWebTexture` / `destroyWebTexture` / `loadUrl` / `loadHtml` / `sendMouse` / `getInfo`; mouse move/buttons/wheel are forwarded in texture-pixel coordinates through `SendMouseInput`. When the sandboxed renderer cannot start in restricted environments, it retries once with `--no-sandbox` in a separate user data folder and reports `sandboxFallback`. No PNG/JPEG encoding, no screen capture, no visible browser window |
 | `StandardMessageCodec` / `JSONMessageCodec` | General message codecs: full host implementations of Dart's `StandardMessageCodec` (null / bool / int32 / int64 / float64 / String / Uint8List / Int32List / Int64List / Float32List / Float64List / List / Map with arbitrary keys, including alignment and little-endian layout) and `JSONMessageCodec` (UTF-8 JSON preserving int vs double and -0.0, rejecting invalid UTF-8 / JSON); top-level null follows Dart's convention and encodes as a null message |
 | `CodecTestPlugin` | Codec test plugin: echo plugins for two BasicMessageChannels, `qflutter/codec/standard` (StandardMessageCodec) and `qflutter/codec/json` (JSONMessageCodec), which decode each incoming message and re-encode the value with the matching codec; paired with the codec test page to verify host <-> Dart interoperability |
 | `FlutterPlugin` / `FlutterMethodCodec` / `FlutterJSONMethodCodec` | Plugin base class plus `StandardMethodCodec` built on `StandardMessageCodec`'s streaming `Reader` / `Writer` (`FlutterMethodCall` keeps the full `FlutterValue` arguments and provides compatible `number` / `string` / `boolean` accessors) and `JSONMethodCodec` built on `JSONMessageCodec` |
@@ -248,6 +310,98 @@ The `qflutter/texture` channel (`StandardMethodCodec`):
 
 Clicking "纹理测试 / Texture Test" in the main window opens an 800x700 secondary window: the left side shows the live native animation via `Texture(textureId: id)`; the right side offers pause/resume, recreate, resolution (192 / 256 / 320) and fps (15 / 30 / 60) choices plus telemetry (Texture ID, state, native frames, submitted frames, GL uploads, GL texture ready). Changing parameters destroys the old texture before creating a new one; closing the window or exiting the app unregisters the texture and releases its GL resources.
 
+## WebView2 外部纹理方案 / WebView2 external texture design
+
+**中文**
+
+把任意网页做成 Flutter 里的 `Texture`，不走平台视图、不截屏、不编码图片，核心管线：
+
+```
+WebView2 CompositionController（隐藏宿主 HWND，IsVisible=true，Bounds=宽x高，raw pixels）
+        │ put_RootVisualTarget(DirectComposition root Visual)
+        ▼
+WinRT Compositor ContainerVisual（子 Visual RelativeSizeAdjustment=1x1，GPU 合成）
+        │ Windows.Graphics.Capture: GraphicsCaptureItem::CreateFromVisual(root)
+        │ Direct3D11CaptureFramePool(D3D11 设备, R8G8B8A8, 2 buffers)
+        ▼
+GUI 线程 4ms QTimer → TryGetNextFrame（每次最多 3 帧）
+        │ IDirect3D11CaptureFrame → IDirect3DXGIInterfaceAccess → ID3D11Texture2D
+        │ CopyResource → 按尺寸缓存的 USAGE_STAGING 纹理 → Map(READ)
+        ▼
+QByteArray(RGBA8888，紧密打包，仅 BGRA8 回退时逐像素 swizzle)
+        │ TextureManager::submitRgbaFrame(id, w, h, std::move(buf))  ← 移动语义，无额外拷贝
+        ▼
+引擎光栅线程 gl_external_texture_frame_callback → glTexSubImage2D → Flutter Texture 控件
+```
+
+- **为什么高效**：WebView2 由 Chromium 合成器直接合成到 DirectComposition Visual，再从 Visual 做 GPU 级 WGC 捕获，只回读一次；没有 `CapturePreview`（只能输出 PNG/JPEG）、没有 `BitBlt`/屏幕抓取、没有中间编码解码；帧池 2 缓冲、只保留最新帧（`TextureManager` 覆盖旧帧不排队）；D3D11 staging 纹理按尺寸复用，回读仅 `CopyResource + Map + memcpy`；GUI 线程每 4ms 最多取 3 帧，不依赖 `FrameArrived` 事件回调跨线程封送；`submitRgbaFrame` 直接移动 `QByteArray`，避免 `updateTexture` 的再次打包拷贝。
+- **像素 1:1**：`ICoreWebView2Controller3` 设置 `ShouldDetectMonitorScaleChanges=false`、`RasterizationScale=1.0`、`BoundsMode=COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS`，捕获宽高等于纹理宽高（默认 960×540，可选 640×360 / 1280×720，范围 64..2560），CSS 像素与捕获像素一致，DPI 缩放不会改变输出分辨率。
+- **输入转发**：Dart 把预览控件上的指针事件换算成纹理像素坐标，经 `qflutter/webtexture.sendMouse` 调用 `ICoreWebView2CompositionController::SendMouseInput`（move / leave / left / right / middle down·up / wheel，滚轮高 16 位为带符号 delta），页面内按钮点击、文本选择、滚动列表都按真实浏览器行为响应。
+- **导航与就绪**：创建后立即 `NavigateToString(html)` 或 `Navigate(url)`；首帧在 `NavigationCompleted(ok)` 之后才开始提交（此前仍持续从帧池取帧以保持 WGC 出帧）。`loadUrl` / `loadHtml` 可随时切换内容并重置就绪状态。
+- **沙箱回退与遥测**：某些受限环境（如受限令牌/沙箱中的自动化会话）下 WebView2 沙箱渲染进程无法启动（`ProcessFailed` / 导航不提交 / 3.5s 导航超时），此时自动改用独立用户数据目录并附带 `--no-sandbox` 参数重建环境一次，之后本进程内新建的纹理也直接沿用该模式；`getInfo` 返回 `sandboxFallback`、`browserVersion`、`pixelFormat`（`RGBA8`/`BGRA8`）、`poolFrames`、`framesSubmitted`、`framesUploaded`、`glReady`、`lastReadbackUs`、`averageReadbackUs`、`fps` 等遥测。正常桌面环境首次即可成功且 `sandboxFallback=false`。
+- **生命周期**：`destroyWebTexture` / 窗口关闭 / 引擎停止时都会停止捕获会话、释放帧池与 Visual、`ICoreWebView2Controller::Close()`、销毁宿主窗口并 `TextureManager::destroyTexture`；`WebTexturePlugin::onEngineStopping` 在引擎停止前销毁全部 WebView 纹理。
+- **依赖**：WebView2 SDK 头文件与 x64 `WebView2Loader.dll` 已随仓库放在 `third_party/webview2/`（WebView2 SDK 1.0.4402.50，CMake 在 Windows 上自动把 Loader 复制到可执行文件旁）；WebView2 Runtime 使用系统已安装的 Evergreen Runtime（Windows 11 自带 / 安装 Edge 即有），不随包分发；非 Windows 平台创建时返回 `UNSUPPORTED_PLATFORM`。
+- **环境变量**：`QFLUTTER_WEBVIEW2_NO_SANDBOX=1` 强制首次即用 `--no-sandbox`；`QFLUTTER_WEBVIEW2_REQUIRE_SANDBOX=1` 禁止自动回退；`QFLUTTER_WEBVIEW2_BROWSER_ARGS=<args>` 追加额外浏览器参数（设置后不自动回退）。
+
+`qflutter/webtexture` 通道（`StandardMethodCodec`）：
+
+| 方法 | 参数 | 返回 |
+|---|---|---|
+| `createWebTexture` | `width`（默认 960）、`height`（默认 540，64..2560）、`html` 或 `url`（可选初始内容，`html` 优先） | `{textureId, width, height}`；失败错误码 `WEBVIEW2_UNAVAILABLE` / `WEBVIEW2_CREATE_FAILED` |
+| `destroyWebTexture` | `textureId` | `null` |
+| `loadUrl` | `textureId`、`url` | `{ok: true}` |
+| `loadHtml` | `textureId`、`html` | `{ok: true}` |
+| `sendMouse` | `textureId`、`kind`（`move`/`leave`/`leftDown`/`leftUp`/`rightDown`/`rightUp`/`middleDown`/`middleUp`/`wheel`）、`x`、`y`（纹理像素）、`wheel`（可选 delta） | `null` |
+| `getInfo` | `textureId` | 遥测表（同上） |
+
+主窗口点击「WebView 纹理 / WebView Texture」打开 1120×780 独立窗口：左侧实时显示离屏 WebView2（**首页默认加载 `https://cn.bing.com/`**，也可点「加载演示页面」切回内置演示页：动画 canvas、Click me 计数器与可滚动列表），鼠标移动/点击/右键/滚轮直接转发给页面；右侧 URL 输入框默认 `https://cn.bing.com/`，可输入其他 URL 加载任意网页、重新加载演示页、切换纹理尺寸（960×540 / 1280×720 / 640×360，重建纹理）并显示就绪状态、错误码、WebView2 版本、沙箱回退、像素格式、捕获帧数、已提交帧、GL 上传次数、回读耗时与捕获帧率。
+
+![WebView2 纹理窗口](docs/images/03_webview_texture.png)
+
+**English**
+
+Rendering arbitrary web content into a Flutter `Texture` without platform views, screen capture or image encoding:
+
+```
+WebView2 CompositionController (hidden host HWND, IsVisible=true, Bounds=WxH, raw pixels)
+        │ put_RootVisualTarget(DirectComposition root Visual)
+        ▼
+WinRT Compositor ContainerVisual (child Visual RelativeSizeAdjustment=1x1, GPU composed)
+        │ Windows.Graphics.Capture: GraphicsCaptureItem::CreateFromVisual(root)
+        │ Direct3D11CaptureFramePool(D3D11 device, R8G8B8A8, 2 buffers)
+        ▼
+GUI-thread 4ms QTimer -> TryGetNextFrame (up to 3 frames per tick)
+        │ IDirect3D11CaptureFrame -> IDirect3DDxgiInterfaceAccess -> ID3D11Texture2D
+        │ CopyResource -> cached USAGE_STAGING texture -> Map(READ)
+        ▼
+QByteArray (tightly packed RGBA8888; per-pixel swizzle only on the BGRA8 fallback)
+        │ TextureManager::submitRgbaFrame(id, w, h, std::move(buf))  <- move, no extra copy
+        ▼
+Engine raster thread gl_external_texture_frame_callback -> glTexSubImage2D -> Flutter Texture widget
+```
+
+- **Why it is fast**: Chromium's compositor draws into a DirectComposition visual, Windows.Graphics.Capture grabs that visual on the GPU, and the frame is read back exactly once. There is no `CapturePreview` (PNG/JPEG bytes only), no `BitBlt`/screen scraping and no encode/decode round trip. The frame pool has 2 buffers and only the latest frame is kept (`TextureManager` overwrites, never queues); the D3D11 staging texture is cached per size and readback is just `CopyResource + Map + memcpy`; the GUI thread polls at 4ms and takes at most 3 frames per tick instead of marshaling `FrameArrived` events; `submitRgbaFrame` moves the `QByteArray` so there is no second packing copy like `updateTexture`.
+- **1:1 pixels**: `ICoreWebView2Controller3` uses `ShouldDetectMonitorScaleChanges=false`, `RasterizationScale=1.0` and `COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS`, so the captured size equals the texture size (default 960x540; 640x360 / 1280x720 selectable, range 64..2560) and CSS pixels map directly to captured pixels regardless of display DPI.
+- **Input forwarding**: Dart converts pointer events on the preview into texture-pixel coordinates and sends them through `qflutter/webtexture.sendMouse` to `ICoreWebView2CompositionController::SendMouseInput` (move / leave / left / right / middle down and up / wheel with a signed high-word delta), so buttons, text selection and scrolling behave like a real browser.
+- **Navigation & readiness**: the initial `NavigateToString(html)` or `Navigate(url)` runs immediately; frames are only submitted after `NavigationCompleted(ok)` (the pool is still drained before that to keep WGC producing). `loadUrl` / `loadHtml` can switch content at any time and reset readiness.
+- **Sandbox fallback & telemetry**: in restricted environments (e.g. automation sessions with a restricted token) the sandboxed WebView2 renderer may fail to start (`ProcessFailed`, navigation never commits, or a 3.5s navigation timeout). The host then recreates the environment once with `--no-sandbox` in a separate user data folder; later textures in the same process reuse that mode directly. `getInfo` reports `sandboxFallback`, `browserVersion`, `pixelFormat` (`RGBA8`/`BGRA8`), `poolFrames`, `framesSubmitted`, `framesUploaded`, `glReady`, `lastReadbackUs`, `averageReadbackUs`, `fps`, etc. On a normal desktop the first attempt succeeds with `sandboxFallback=false`.
+- **Lifetime**: `destroyWebTexture`, window close and engine stop all stop the capture session, release the pool and visual, call `ICoreWebView2Controller::Close()`, destroy the host window and call `TextureManager::destroyTexture`; `WebTexturePlugin::onEngineStopping` destroys every WebView texture before the engine stops.
+- **Dependencies**: the WebView2 SDK headers and x64 `WebView2Loader.dll` are vendored under `third_party/webview2/` (WebView2 SDK 1.0.4402.50; CMake copies the loader beside the executable on Windows). The WebView2 Runtime itself is the system Evergreen Runtime (bundled with Windows 11 / installed with Edge) and is not redistributed. On non-Windows platforms creation returns `UNSUPPORTED_PLATFORM`.
+- **Environment variables**: `QFLUTTER_WEBVIEW2_NO_SANDBOX=1` starts with `--no-sandbox` immediately; `QFLUTTER_WEBVIEW2_REQUIRE_SANDBOX=1` disables the automatic fallback; `QFLUTTER_WEBVIEW2_BROWSER_ARGS=<args>` appends extra browser arguments (disables the automatic fallback).
+
+The `qflutter/webtexture` channel (`StandardMethodCodec`):
+
+| Method | Arguments | Result |
+|---|---|---|
+| `createWebTexture` | `width` (default 960), `height` (default 540, 64..2560), optional `html` or `url` (html wins) | `{textureId, width, height}`; errors `WEBVIEW2_UNAVAILABLE` / `WEBVIEW2_CREATE_FAILED` |
+| `destroyWebTexture` | `textureId` | `null` |
+| `loadUrl` | `textureId`, `url` | `{ok: true}` |
+| `loadHtml` | `textureId`, `html` | `{ok: true}` |
+| `sendMouse` | `textureId`, `kind` (`move`/`leave`/`leftDown`/`leftUp`/`rightDown`/`rightUp`/`middleDown`/`middleUp`/`wheel`), `x`, `y` (texture pixels), optional `wheel` delta | `null` |
+| `getInfo` | `textureId` | telemetry map (see above) |
+
+"WebView 纹理 / WebView Texture" in the main window opens a 1120x780 secondary window: the left side shows the offscreen WebView2 live (**the homepage defaults to `https://cn.bing.com/`**; the "加载演示页面 / Demo HTML" button switches to the built-in demo page with an animated canvas, a Click me counter and a scrollable list) and forwards mouse move/clicks/right-click/wheel straight to the page; the right side pre-fills the URL field with `https://cn.bing.com/` and lets you load any URL, reload the demo page, switch the texture size (960x540 / 1280x720 / 640x360, recreating the texture) and shows readiness, error code, WebView2 version, sandbox fallback, pixel format, captured frames, submitted frames, GL uploads, readback time and capture fps.
+
 ## 项目结构 / Project layout
 
 ```
@@ -263,6 +417,7 @@ QFlutter/
 │   ├── FlutterPlatformChannel.h     # 平台通道调度层 (channel dispatcher)
 │   ├── TextureManager.h             # 外部纹理服务：注册、帧队列、GL 上传 (external texture service)
 │   ├── TextureFrame.h               # RGBA8888 帧校验与打包 (texture frame packing)
+│   ├── WebView2WinRt.h              # WinRT Composition / Windows.Graphics.Capture 最小接口声明 (minimal WinRT interop)
 │   ├── QtWindow.h                   # QWindow 子类：事件与指针输入 (window & input)
 │   ├── plugins/
 │   │   ├── FlutterPlugin.h          # 插件基类与宿主上下文 (plugin interface)
@@ -278,6 +433,8 @@ QFlutter/
 │   │   ├── SettingsPlugin.h         # flutter/settings 系统设置插件 (system settings plugin)
 │   │   ├── TexturePlugin.h          # qflutter/texture 外部纹理插件 (external texture plugin)
 │   │   ├── TextureDemoRenderer.h    # QPainter 原生演示帧渲染 (native demo frame renderer)
+│   │   ├── WebTexturePlugin.h       # qflutter/webtexture 插件 (WebView2 texture plugin)
+│   │   ├── WebViewTexture.h         # WebView2 离屏捕获到外部纹理 (offscreen WebView2 -> texture)
 │   │   ├── AppLifecycle.h           # 应用生命周期状态与窗口跟踪 (lifecycle state tracker)
 │   │   ├── SystemSettings.h         # 系统设置值与 flutter/settings JSON 编码 (settings payload)
 │   │   └── CodecTestPlugin.h        # 编解码回显测试插件 (codec test plugin)
@@ -309,6 +466,8 @@ QFlutter/
 │   │   ├── SettingsPlugin.cpp           # 系统设置插件 (system settings plugin)
 │   │   ├── TexturePlugin.cpp            # 外部纹理插件 (external texture plugin)
 │   │   ├── TextureDemoRenderer.cpp      # QPainter 原生演示帧 (native demo renderer)
+│   │   ├── WebTexturePlugin.cpp         # WebView2 纹理插件 (WebView2 texture plugin)
+│   │   ├── WebViewTexture.cpp           # WebView2 + WGC 捕获 + D3D11 回读 (WebView2 + WGC capture + D3D11 readback)
 │   │   ├── AppLifecycle.cpp             # 生命周期状态跟踪 (lifecycle state tracker)
 │   │   ├── SystemSettings.cpp           # flutter/settings JSON 编码 (settings payload)
 │   │   └── CodecTestPlugin.cpp          # 编解码回显测试插件 (codec test plugin)
@@ -316,6 +475,7 @@ QFlutter/
 │       └── log.cpp                  # 日志模块实现 (logging implementation)
 ├── flutter_app/               # Flutter 示例工程 (demo Flutter app)
 │   ├── lib/texture_test_page.dart # 外部纹理测试页：Texture 控件 + 遥测/控制 (external texture test page)
+│   ├── lib/webview_texture_page.dart # WebView2 纹理测试页：网页内容 + 输入转发 + 遥测 (WebView2 texture test page)
 │   ├── lib/games/brick_breaker/  # Flame 打砖块小游戏，改编自 MIT 开源 brick_breaker (Brick Breaker mini game adapted from MIT brick_breaker)
 │   └── test/brick_breaker_test.dart # 游戏规则与 GameWidget 测试 (game rules + GameWidget tests)
 ├── plugins/qflutter_window/   # 窗口大小控制插件 (window size plugin)
@@ -324,12 +484,21 @@ QFlutter/
 │   ├── plugin_tests.cpp       # 生命周期/设置单元测试：qflutter_plugin_tests (plugin unit tests)
 │   └── texture_tests.cpp      # 帧打包与演示帧单元测试：qflutter_texture_tests (texture unit tests)
 ├── flutter_embedder_sdk/      # include/embedder.h + lib/windows-x64/debug/{flutter_engine.dll, icudtl.dat}
+├── third_party/webview2/      # WebView2 SDK 头文件 WebView2.h、x64/WebView2Loader.dll、许可证与说明 (vendored WebView2 SDK)
 ├── docs/
-│   └── gifs/                       # 功能演示动图 (feature demo GIFs)
-│       ├── 01_launch_interaction.gif   # 启动与主窗口交互 (launch & interaction)
-│       ├── 02_window_controls.gif      # 窗口缩放/居中/最大化 (window controls)
-│       ├── 03_multi_window.gif         # 单引擎多窗口 (multi-window)
-│       └── 04_logs_lifecycle.gif       # 运行日志与生命周期 (runtime log)
+│   ├── gifs/                       # 功能演示动图 (feature demo GIFs)
+│   │   ├── 01_launch_interaction.gif   # 启动与主窗口交互 (launch & interaction)
+│   │   ├── 02_window_controls.gif      # 窗口缩放/居中/最大化 (window controls)
+│   │   ├── 03_multi_window.gif         # 单引擎多窗口 (multi-window)
+│   │   └── 04_logs_lifecycle.gif       # 运行日志与生命周期 (runtime log)
+│   └── images/                     # 功能截图 (feature screenshots)
+│       ├── 01_main_window.png          # 主窗口与功能入口 (main window)
+│       ├── 02_texture_test.png         # 外部纹理测试 (external texture test)
+│       ├── 03_webview_texture.png      # WebView2 离屏纹理 (WebView2 offscreen texture)
+│       ├── 04_brick_breaker.png        # 砖块破坏者小游戏 (Brick Breaker)
+│       ├── 05_input_ime.png            # 键盘 / IME 输入测试 (IME input test)
+│       ├── 06_codec_test.png           # 编解码测试 (codec test)
+│       └── 07_system_test.png          # 生命周期与系统设置 (lifecycle & settings)
 └── CMakeLists.txt
 ```
 
@@ -340,6 +509,7 @@ QFlutter/
 - C++17 编译器（Windows 下使用 MinGW 64-bit）
 - Flutter SDK（用于构建 Dart bundle）
 - Flutter 依赖（`flutter_app/pubspec.yaml`）：`flame` 1.38.x、`flame_forge2d` 0.19.3+7（传递依赖 `forge2d` 0.14.x），首次 `flutter pub get` 自动下载
+- WebView2 外部纹理（仅 Windows）：系统需安装 Microsoft Edge WebView2 Runtime（Windows 11 自带，或随 Edge 安装；也可用 Evergreen Bootstrapper 安装）；构建所需的 `WebView2.h` 与 x64 `WebView2Loader.dll` 已放在 `third_party/webview2/`，无需联网下载 NuGet 包；CMake 在 Windows 上链接 `d3d11` / `dxgi` / `ole32` / `uuid` / `user32` / `gdi32` / `advapi32`，并在构建后自动把 `WebView2Loader.dll` 复制到可执行文件旁
 - `flutter_embedder_sdk/` 中与引擎版本匹配的 `include/embedder.h`、`lib/windows-x64/debug/flutter_engine.dll` 和 `lib/windows-x64/debug/icudtl.dat`（CMake 默认优先查找 `lib/<平台>/<debug|release|profile>/`，找不到时回退到旧的 `lib/` 平铺路径）
 
 ## 构建与运行 / Build & Run
@@ -482,6 +652,7 @@ QFlutter/
 - 消息编解码与 BasicMessageChannel：`StandardMessageCodec`（13 种类型标签、8/4 字节对齐、嵌套/类型化数组、任意类型 Map key，并暴露流式 `Reader` / `Writer`）与 `JSONMessageCodec`（UTF-8 JSON，保留 int/double/-0.0，拒绝 NaN/Infinity 与非字符串 Map key）已实现为可复用宿主编解码器；`FlutterMethodCodec` 复用 `StandardMessageCodec` 实现 `StandardMethodCodec`（方法调用解码、0/1 响应信封，`FlutterMethodCall` 保留完整 `FlutterValue` 参数），`FlutterJSONMethodCodec` 基于 `JSONMessageCodec` 实现 JSON 方法通道；`CodecTestPlugin` 提供 `qflutter/codec/standard` 与 `qflutter/codec/json` 两个回显通道，`flutter_app/lib/codec_test_page.dart` 测试页（主界面「编解码测试 / Codec Test」按钮打开）逐项校验 35 个 Standard 用例与 24 个 JSON 用例的往返类型与内容；`tests/codec_tests.cpp`（目标 `qflutter_codec_tests`）覆盖值往返、流式对齐、方法调用/信封字节格式与 JSON 方法通道
 - Flutter + Flame 小游戏（打砖块）：`flutter_app/lib/games/brick_breaker/` 改编自 MIT 开源项目 [`ufrshubham/brick_breaker`](https://github.com/ufrshubham/brick_breaker)（许可证与署名见该目录 `LICENSE.md`），使用 Flame 1.38 + flame_forge2d 碰撞物理；支持发球准备、9×6 彩色砖块（分值按行递减）、3 条生命、过关 / 失败判定、击碎砖块后球速递增、挡板反弹角度控制、暂停与重开；鼠标悬停 / 拖拽移动挡板，`A`/`D` 或 `←`/`→` 键盘操作，`空格` 发球，`P` 暂停，`R` 重开；界面包含得分 / 剩余砖块 / 生命 HUD 与发球提示、暂停、胜利、失败卡片；主界面「砖块破坏者小游戏 / Brick Breaker」按钮打开 560×720 独立窗口；`flutter_app/test/brick_breaker_test.dart` 含 7 项规则单测与 6 项 GameWidget 集成测试（含真实物理碰撞破砖）
 - 外部纹理（Flutter `Texture` 控件）：`TextureManager` 实现外部纹理完整管线 —— `createTexture` / `updateTexture` / `destroyTexture`（GUI 线程，RGBA8888 校验与紧致打包），`FlutterEngineRegisterExternalTexture` / `MarkExternalTextureFrameAvailable`，引擎光栅线程 `gl_external_texture_frame_callback` 内按需创建/更新 GL 纹理并恢复 GL 状态，`present_view` 正常合成 `Texture` 图层；`destroy` 与退出时在共享上下文释放 GL 纹理。`TexturePlugin`（`qflutter/texture`）用 `QTimer` + `QPainter`（`TextureDemoRenderer`）原生绘制动画帧演示，`flutter_app/lib/texture_test_page.dart`（主界面「纹理测试 / Texture Test」按钮打开 800×700 窗口）显示 `Texture(textureId: id)` 并支持暂停/继续、重新创建、分辨率（192/256/320）与帧率（15/30/60）切换，以及原生帧/已提交帧/GL 上传遥测；`tests/texture_tests.cpp`（目标 `qflutter_texture_tests`，70 checks）覆盖尺寸校验、紧致/带行跨度打包、拒绝非法输入、演示帧格式/不透明/确定性/动画变化；`flutter_app/test/texture_test_page_test.dart` 4 项 widget 测试覆盖创建与遥测轮询、暂停/继续、重建与销毁、失败重试
+- WebView2 外部纹理（`qflutter/webtexture`）：`WebViewTexture` + `WebTexturePlugin` 把离屏 WebView2（CompositionController + DirectComposition Visual，无可见窗口）经 `Windows.Graphics.Capture` 在 GPU 上捕获，D3D11 staging 回读为 RGBA8888 后通过 `TextureManager::submitRgbaFrame` 零额外拷贝交给引擎光栅线程上传 OpenGL；支持任意尺寸（64..2560）、加载 URL / HTML、鼠标移动/按键/滚轮转发（`SendMouseInput`，纹理像素坐标）、每 400ms 遥测（就绪状态、错误、WebView2 版本、沙箱回退、像素格式、捕获帧/已提交帧/GL 上传、回读耗时、捕获帧率）；受限环境自动 `--no-sandbox` 回退（独立用户数据目录并沿用到后续纹理）；`flutter_app/lib/webview_texture_page.dart`（主界面「WebView 纹理 / WebView Texture」按钮打开 1120×780 窗口，首页默认加载 `https://cn.bing.com/`，演示页按钮可切回内置动画 canvas + Click me 计数 + 滚动列表），`flutter_app/test/webview_texture_page_test.dart` 5 项 widget 测试覆盖创建/遥测/销毁、指针/滚轮/离开事件坐标换算、loadUrl/loadHtml、尺寸重建与失败重试；真实 `QFlutter.exe` E2E 验证首帧显示、点击页面按钮计数 0→1、重建/切 640×360、关闭窗口与主窗口退出（退出码 0）
 - 日志模块 `include/log/log.h`：提供 `logD` / `logI` / `logW` / `logE` 函数（分别对应 `qDebug` / `qInfo` / `qWarning` / `qCritical`），统一输出 `[QFlutter][scope] ...`（scope：`app` / `engine` / `view` / `window` / `render` / `platform` / `input`），记录引擎生命周期、视图添加/移除、窗口事件与平台通道调用
 - 平台通道示例插件 `qflutter_window`：`getSize` / `setSize` / `setMinSize` / `center`（可指定 `viewId`）、`openWindow` / `closeWindow`
 

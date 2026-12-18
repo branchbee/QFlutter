@@ -140,6 +140,8 @@ add_executable(qflutter
   src/plugins/TextInputPlugin.cpp
   src/plugins/TextureDemoRenderer.cpp
   src/plugins/TexturePlugin.cpp
+  src/plugins/WebTexturePlugin.cpp
+  src/plugins/WebViewTexture.cpp
   src/plugins/WindowPlugin.cpp
   src/QtWindow.cpp
   src/log/log.cpp
@@ -169,6 +171,9 @@ add_executable(qflutter
   include/plugins/TextInputPlugin.h
   include/plugins/TextureDemoRenderer.h
   include/plugins/TexturePlugin.h
+  include/plugins/WebTexturePlugin.h
+  include/plugins/WebViewTexture.h
+  include/WebView2WinRt.h
   include/plugins/WindowPlugin.h
   include/log/log.h
 )
@@ -179,6 +184,13 @@ target_include_directories(qflutter PRIVATE
   "${FLUTTER_EMBEDDER_INCLUDE_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
+if(WIN32)
+  # Vendored WebView2 SDK headers (WebView2.h). The loader DLL is copied beside
+  # the executable below; the runtime itself is installed with Edge/Windows.
+  target_include_directories(qflutter PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webview2"
+  )
+endif()
 
 target_compile_definitions(qflutter PRIVATE
   QFLUTTER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
@@ -190,7 +202,11 @@ target_link_libraries(qflutter PRIVATE
 )
 
 if(WIN32)
-  target_link_libraries(qflutter PRIVATE opengl32)
+  # d3d11/dxgi for the WebView2 GPU readback path; ole32 for COM/WinRT,
+  # uuid for GUID constants, gdi32/user32 for the offscreen host window.
+  target_link_libraries(qflutter PRIVATE
+    opengl32 d3d11 dxgi ole32 uuid user32 gdi32 advapi32
+  )
 elseif(APPLE)
   find_library(OPENGL_FRAMEWORK OpenGL REQUIRED)
   target_link_libraries(qflutter PRIVATE "${OPENGL_FRAMEWORK}")
@@ -205,6 +221,13 @@ endif()
 set(_qflutter_runtime_files "")
 if(WIN32)
   list(APPEND _qflutter_runtime_files "${FLUTTER_ENGINE_LIBRARY}")
+  # WebView2 loader DLL (the runtime is provided by the installed Edge WebView2
+  # Runtime; WebViewTexture loads this DLL dynamically at runtime).
+  set(_qflutter_webview2_loader
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webview2/x64/WebView2Loader.dll")
+  if(EXISTS "${_qflutter_webview2_loader}")
+    list(APPEND _qflutter_runtime_files "${_qflutter_webview2_loader}")
+  endif()
 endif()
 if(QFLUTTER_ICU_DATA)
   list(APPEND _qflutter_runtime_files "${QFLUTTER_ICU_DATA}")

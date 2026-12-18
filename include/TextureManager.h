@@ -63,6 +63,14 @@ public:
     bool updateTexture(int64_t id, int width, int height, const uint8_t* pixels,
                        size_t rowBytes);
 
+    /// Zero-extra-copy variant of updateTexture(): |rgba| must already be a
+    /// tightly packed RGBA8888 frame of width * height * 4 bytes. The buffer is
+    /// moved into the texture slot (no validation copy), so producers that
+    /// already build packed frames (WebView2/WGC capture, GPU readback) save
+    /// one full-frame memcpy per update. Returns false for invalid sizes/buffer
+    /// length, unknown ids or a failed mark.
+    bool submitRgbaFrame(int64_t id, int width, int height, QByteArray&& rgba);
+
     /// Unregisters a texture and releases its GL name. Idempotent.
     bool destroyTexture(int64_t id);
 

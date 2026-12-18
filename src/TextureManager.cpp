@@ -92,6 +92,38 @@ bool TextureManager::updateTexture(int64_t id, int width, int height,
     return engine->markExternalTextureFrameAvailable(id);
 }
 
+bool TextureManager::submitRgbaFrame(int64_t id, int width, int height,
+                                     QByteArray&& rgba) {
+    // The producer (e.g. WebView2 capture) hands over an already packed frame:
+    // avoid TextureFrame::packRgba()'s defensive copy and just sanity-check.
+    if (!TextureFrame::isValidSize(width, height) ||
+        rgba.size() != static_cast<qsizetype>(width) * height * 4) {
+        logW(kRender) << "texture" << id << "frame rejected: invalid buffer" << width << "x"
+                      << height << "bytes" << rgba.size();
+        return false;
+    }
+
+    FlutterEngineManager* engine = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto it = m_entries.find(id);
+        if (it == m_entries.end()) {
+            logW(kRender) << "texture" << id << "frame for unknown texture";
+            return false;
+        }
+        Entry& entry = it->second;
+        entry.width = width;
+        entry.height = height;
+        entry.pixels = std::move(rgba);
+        ++entry.generation;
+        ++entry.framesSubmitted;
+        engine = m_engine;
+    }
+
+    if (!engine) return false;
+    return engine->markExternalTextureFrameAvailable(id);
+}
+
 bool TextureManager::destroyTexture(int64_t id) {
     uint32_t glName = 0;
     bool registered = false;
