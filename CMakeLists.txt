@@ -113,8 +113,17 @@ if(NOT EXISTS "${FLUTTER_ENGINE_LIBRARY}")
     "(expected e.g. ${FLUTTER_EMBEDDER_ROOT}/lib/${_flutter_embedder_platform}/debug/flutter_engine.dll)")
 endif()
 
+# Application icon: PNG sizes embedded through qflutter.qrc (used for every
+# window / taskbar entry at runtime) and a Windows .ico linked into the exe.
+set(QFLUTTER_ICON_SOURCES resources/qflutter.qrc)
+if(WIN32)
+  enable_language(RC)
+  list(APPEND QFLUTTER_ICON_SOURCES resources/app.rc)
+endif()
+
 add_executable(qflutter
   src/main.cpp
+  ${QFLUTTER_ICON_SOURCES}
   src/QFlutterApplication.cpp
   src/FlutterEngineManager.cpp
   src/FlutterViewManager.cpp
@@ -209,7 +218,7 @@ if(WIN32)
   # d3d11/dxgi for the WebView2 GPU readback path; ole32 for COM/WinRT,
   # uuid for GUID constants, gdi32/user32 for the offscreen host window.
   target_link_libraries(qflutter PRIVATE
-    opengl32 d3d11 dxgi ole32 uuid user32 gdi32 advapi32 comdlg32
+    opengl32 d3d11 dxgi ole32 uuid user32 gdi32 advapi32 comdlg32 shell32
   )
 elseif(APPLE)
   find_library(OPENGL_FRAMEWORK OpenGL REQUIRED)

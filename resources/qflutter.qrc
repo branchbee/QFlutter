@@ -1,0 +1,8 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/icons">
+    <file alias="app_256.png">icons/app_256.png</file>
+    <file alias="app_64.png">icons/app_64.png</file>
+    <file alias="app_32.png">icons/app_32.png</file>
+  </qresource>
+</RCC>
