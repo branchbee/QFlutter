@@ -160,6 +160,61 @@ struct FlutterValue {
 /// also accepted when decoding as the null value tag.
 class StandardMessageCodec final {
 public:
+    /// Incremental encoder for a stream of StandardMessageCodec values.
+    /// Used by MethodCodec envelopes that prepend a raw marker byte before
+    /// encoding values; alignment stays relative to the start of the stream.
+    class Writer {
+    public:
+        /// Appends a raw byte (e.g. a MethodCodec envelope marker).
+        void writeByte(uint8_t value);
+        /// Encodes one complete value (a null value emits its 0x00 tag).
+        void writeValue(const FlutterValue& value);
+
+        bool ok() const { return m_ok; }
+        const QByteArray& data() const { return m_data; }
+        QByteArray takeData();
+
+    private:
+        void alignTo(size_t alignment);
+        void writeLittle(uint64_t value, size_t bytes);
+        void writeSize(uint32_t value);
+        void writeValueAtDepth(const FlutterValue& value, int depth);
+
+        QByteArray m_data;
+        bool m_ok = true;
+    };
+
+    /// Incremental decoder for a stream of StandardMessageCodec values.
+    /// Decoding is all-or-nothing per call: once an error occurs, ok() is
+    /// false and later reads fail.
+    class Reader {
+    public:
+        /// |data| may be null only when |length| is 0.
+        Reader(const uint8_t* data, size_t length);
+
+        /// Reads a raw byte (e.g. a MethodCodec envelope marker).
+        bool readByte(uint8_t& out);
+        /// Decodes one complete value from the current stream position.
+        bool readValue(FlutterValue& out);
+
+        bool ok() const { return m_ok; }
+        bool atEnd() const { return m_ok && m_pos == m_length; }
+        size_t remaining() const { return m_ok ? m_length - m_pos : 0; }
+
+    private:
+        bool readValueAtDepth(FlutterValue& out, int depth);
+        bool require(size_t count);
+        bool alignTo(size_t alignment);
+        bool readLittle(size_t bytes, uint64_t& out);
+        bool readSize(uint32_t& out);
+        bool readString(QString& out);
+
+        const uint8_t* m_data = nullptr;
+        size_t m_length = 0;
+        size_t m_pos = 0;
+        bool m_ok = true;
+    };
+
     StandardMessageCodec() = delete;
 
     /// Decodes one complete message. Returns false on malformed input

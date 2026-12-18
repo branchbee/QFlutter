@@ -124,6 +124,7 @@ add_executable(qflutter
   src/FlutterVsyncScheduler.cpp
   src/FlutterPlatformChannel.cpp
   src/plugins/CodecTestPlugin.cpp
+  src/plugins/FlutterJSONMethodCodec.cpp
   src/plugins/FlutterMethodCodec.cpp
   src/plugins/FlutterPlugin.cpp
   src/plugins/JSONMessageCodec.cpp
@@ -145,6 +146,7 @@ add_executable(qflutter
   include/QtWindow.h
   include/plugins/CodecTestPlugin.h
   include/plugins/FlutterPlugin.h
+  include/plugins/FlutterJSONMethodCodec.h
   include/plugins/FlutterMethodCodec.h
   include/plugins/JSONMessageCodec.h
   include/plugins/MouseCursorPlugin.h
@@ -309,6 +311,23 @@ else()
   message(STATUS
     "Flutter AOT bundle not found at ${QFLUTTER_AOT_BUNDLE_DIR}; "
     "build it with flutter assemble to enable '--mode aot'")
+endif()
+
+# --- Codec unit tests (Qt Core only, no Flutter embedder required) -----------
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(qflutter_codec_tests
+    tests/codec_tests.cpp
+    src/plugins/FlutterJSONMethodCodec.cpp
+    src/plugins/FlutterMethodCodec.cpp
+    src/plugins/JSONMessageCodec.cpp
+    src/plugins/StandardMessageCodec.cpp
+  )
+  target_include_directories(qflutter_codec_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  )
+  target_link_libraries(qflutter_codec_tests PRIVATE Qt6::Core)
+  add_test(NAME codec_tests COMMAND qflutter_codec_tests)
 endif()
 
 # Optional convenience target: `cmake --build <build-dir> --target deploy`
