@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QList>
+#include <QObject>
 #include <QString>
 
 #include <embedder.h>
@@ -9,10 +10,11 @@ class QtWindow;
 
 /// Creates the native Qt windows that host Flutter views and centralises
 /// window operations (show, activate, close, geometry).
-class QtWindowManager final {
+class QtWindowManager final : public QObject {
+    Q_OBJECT
 public:
-    QtWindowManager() = default;
-    ~QtWindowManager();
+    explicit QtWindowManager(QObject* parent = nullptr);
+    ~QtWindowManager() override;
 
     QtWindowManager(const QtWindowManager&) = delete;
     QtWindowManager& operator=(const QtWindowManager&) = delete;
@@ -26,10 +28,17 @@ public:
     /// Raises and focuses the window.
     void activateWindow(QtWindow* window);
 
+    /// Native windows currently managed (in creation order).
+    const QList<QtWindow*>& windows() const { return m_windows; }
+
     // Geometry helpers used by the window platform channel.
     bool resizeWindow(QtWindow* window, int width, int height);
     void setMinimumSize(QtWindow* window, int width, int height);
     bool centerWindow(QtWindow* window);
+
+signals:
+    /// Emitted after |window| is created and registered with the manager.
+    void windowCreated(QtWindow* window);
 
 private:
     QList<QtWindow*> m_windows;

@@ -101,6 +101,8 @@ FlutterVsyncScheduler    FlutterPlatformChannel
 | `WindowPlugin` | 插件类：实现 `qflutter/window` 通道（`getSize` / `setSize` / `setMinSize` / `center` / `createWindow` / `closeWindow`） |
 | `TextInputPlugin` | 键盘 / 文本输入（IME）插件：实现 `flutter/textinput` 通道（JSONMethodCodec），处理 `setClient` / `show` / `hide` / `setEditingState` / `setCaretRect` / `setEditableSizeAndTransform`，回推 `updateEditingState` / `performAction`，并把导航键与修饰键转发给框架（`FlutterEngineSendKeyEvent` + `flutter/keyevent` 原始键事件） |
 | `MouseCursorPlugin` | 鼠标光标插件：实现 `flutter/mousecursor` 通道（StandardMethodCodec），处理 `activateSystemCursor`，把框架 `SystemMouseCursors` 的 kind（`click` / `text` / `grab` / `resize*` 等）映射为 `Qt::CursorShape`，按 device（即 viewId）调用 `QWindow::setCursor`，使按钮悬停变手型、文本框变 I 型光标等 |
+| `LifecyclePlugin` | 应用生命周期插件：实现 `flutter/lifecycle` 通道（StringCodec），监听所有 `QtWindow` 的可见/最小化/焦点状态，通过 `AppLifecycleTracker` 计算应用状态（有焦点→`resumed`、仅可见→`inactive`、全部隐藏/最小化→`hidden`），在下一事件循环轮次合并发送 `AppLifecycleState.*`，避免窗口间切换焦点时出现瞬态 `inactive`；引擎启动时推送初始状态 |
+| `SettingsPlugin` | 系统设置插件：实现 `flutter/settings` 通道（JSONMessageCodec），按 Windows 嵌入器语义读取系统深浅色（`AppsUseLightTheme` / 高对比度窗口亮度）、无障碍文字缩放（`TextScaleFactor`）与 24 小时制（`LOCALE_STIMEFORMAT`），编码为 `{textScaleFactor, alwaysUse24HourFormat, platformBrightness}` JSON 推送给引擎；引擎启动时发送并在值变化时每秒轮询重发 |
 | `StandardMessageCodec` / `JSONMessageCodec` | 通用消息编解码器：完整实现 Dart `StandardMessageCodec`（null / bool / int32 / int64 / float64 / String / Uint8List / Int32List / Int64List / Float32List / Float64List / List / Map（任意键），含对齐与小端字节序）与 `JSONMessageCodec`（UTF-8 JSON，保留 int/double 与 -0.0 区分，校验非法 UTF-8 / JSON），顶层 null 按 Dart 约定编码为 null 消息 |
 | `CodecTestPlugin` | 编解码测试插件：为 `qflutter/codec/standard`（StandardMessageCodec）与 `qflutter/codec/json`（JSONMessageCodec）两个 BasicMessageChannel 提供回显（解码来包后按对应编码回发），配合测试页验证宿主与 Dart 编解码互通 |
 | `FlutterPlugin` / `FlutterMethodCodec` / `FlutterJSONMethodCodec` | 插件基类，以及基于 `StandardMessageCodec` 流式 `Reader` / `Writer` 的 `StandardMethodCodec`（`FlutterMethodCall` 保留完整 `FlutterValue` 参数并提供 `number` / `string` / `boolean` 等兼容访问器）与基于 `JSONMessageCodec` 的 `JSONMethodCodec` |
@@ -125,6 +127,8 @@ The host is split into logical modules (separate `.h/.cpp` files in one executab
 | `WindowPlugin` | Plugin class implementing the `qflutter/window` channel (`getSize` / `setSize` / `setMinSize` / `center` / `createWindow` / `closeWindow`) |
 | `TextInputPlugin` | Keyboard / text input (IME) plugin implementing the `flutter/textinput` channel (JSONMethodCodec): handles `setClient` / `show` / `hide` / `setEditingState` / `setCaretRect` / `setEditableSizeAndTransform`, pushes `updateEditingState` / `performAction` back to Dart, and forwards navigation/modifier keys to the framework (`FlutterEngineSendKeyEvent` + raw `flutter/keyevent` key messages) |
 | `MouseCursorPlugin` | Mouse cursor plugin implementing the `flutter/mousecursor` channel (StandardMethodCodec): handles `activateSystemCursor`, maps the framework's `SystemMouseCursors` kind (`click` / `text` / `grab` / `resize*`, ...) to a `Qt::CursorShape` and applies it per device (the view id) via `QWindow::setCursor`, so hovering a button shows a hand cursor, a text field an I-beam, etc. |
+| `LifecyclePlugin` | Application lifecycle plugin implementing the `flutter/lifecycle` channel (StringCodec): watches every `QtWindow`'s visible/minimized/focus state, derives the app state through `AppLifecycleTracker` (focused -> `resumed`, visible only -> `inactive`, all hidden/minimized -> `hidden`) and pushes `AppLifecycleState.*` coalesced on the next event-loop turn so switching focus between the app's windows does not emit a transient `inactive`; sends the initial state when the engine starts |
+| `SettingsPlugin` | System settings plugin implementing the `flutter/settings` channel (JSONMessageCodec): reads the Windows light/dark preference (`AppsUseLightTheme` / high-contrast window luminance), accessibility text scale (`TextScaleFactor`) and 24-hour clock (`LOCALE_STIMEFORMAT`) like the Windows embedder, encodes them as the `{textScaleFactor, alwaysUse24HourFormat, platformBrightness}` JSON object the engine expects, sends them when the engine starts and re-sends on change (polled once per second) |
 | `StandardMessageCodec` / `JSONMessageCodec` | General message codecs: full host implementations of Dart's `StandardMessageCodec` (null / bool / int32 / int64 / float64 / String / Uint8List / Int32List / Int64List / Float32List / Float64List / List / Map with arbitrary keys, including alignment and little-endian layout) and `JSONMessageCodec` (UTF-8 JSON preserving int vs double and -0.0, rejecting invalid UTF-8 / JSON); top-level null follows Dart's convention and encodes as a null message |
 | `CodecTestPlugin` | Codec test plugin: echo plugins for two BasicMessageChannels, `qflutter/codec/standard` (StandardMessageCodec) and `qflutter/codec/json` (JSONMessageCodec), which decode each incoming message and re-encode the value with the matching codec; paired with the codec test page to verify host <-> Dart interoperability |
 | `FlutterPlugin` / `FlutterMethodCodec` / `FlutterJSONMethodCodec` | Plugin base class plus `StandardMethodCodec` built on `StandardMessageCodec`'s streaming `Reader` / `Writer` (`FlutterMethodCall` keeps the full `FlutterValue` arguments and provides compatible `number` / `string` / `boolean` accessors) and `JSONMethodCodec` built on `JSONMessageCodec` |
@@ -188,6 +192,10 @@ QFlutter/
 │   │   ├── WindowPlugin.h           # qflutter/window 插件 (window plugin)
 │   │   ├── TextInputPlugin.h        # 键盘/文本输入（IME）插件 (text input plugin)
 │   │   ├── MouseCursorPlugin.h      # flutter/mousecursor 鼠标光标插件 (mouse cursor plugin)
+│   │   ├── LifecyclePlugin.h        # flutter/lifecycle 应用生命周期插件 (app lifecycle plugin)
+│   │   ├── SettingsPlugin.h         # flutter/settings 系统设置插件 (system settings plugin)
+│   │   ├── AppLifecycle.h           # 应用生命周期状态与窗口跟踪 (lifecycle state tracker)
+│   │   ├── SystemSettings.h         # 系统设置值与 flutter/settings JSON 编码 (settings payload)
 │   │   └── CodecTestPlugin.h        # 编解码回显测试插件 (codec test plugin)
 │   └── log/
 │       └── log.h                    # 日志模块接口：logD/logI/logW/logE (logging API)
@@ -211,13 +219,18 @@ QFlutter/
 │   │   ├── WindowPlugin.cpp
 │   │   ├── TextInputPlugin.cpp          # 插件实现 (plugin implementation)
 │   │   ├── MouseCursorPlugin.cpp        # 鼠标光标插件 (mouse cursor plugin)
+│   │   ├── LifecyclePlugin.cpp          # 应用生命周期插件 (app lifecycle plugin)
+│   │   ├── SettingsPlugin.cpp           # 系统设置插件 (system settings plugin)
+│   │   ├── AppLifecycle.cpp             # 生命周期状态跟踪 (lifecycle state tracker)
+│   │   ├── SystemSettings.cpp           # flutter/settings JSON 编码 (settings payload)
 │   │   └── CodecTestPlugin.cpp          # 编解码回显测试插件 (codec test plugin)
 │   └── log/
 │       └── log.cpp                  # 日志模块实现 (logging implementation)
 ├── flutter_app/               # Flutter 示例工程 (demo Flutter app)
 ├── plugins/qflutter_window/   # 窗口大小控制插件 (window size plugin)
 ├── tests/
-│   └── codec_tests.cpp        # 编解码单元测试：qflutter_codec_tests (codec unit tests)
+│   ├── codec_tests.cpp        # 编解码单元测试：qflutter_codec_tests (codec unit tests)
+│   └── plugin_tests.cpp       # 生命周期/设置单元测试：qflutter_plugin_tests (plugin unit tests)
 ├── flutter_embedder_sdk/      # include/embedder.h + lib/windows-x64/debug/{flutter_engine.dll, icudtl.dat}
 ├── docs/
 │   └── gifs/                       # 功能演示动图 (feature demo GIFs)
@@ -369,9 +382,10 @@ QFlutter/
 - 单引擎多窗口：`FlutterEngineAddView` / `FlutterEngineRemoveView` + OpenGL `FlutterCompositor`，支持创建/关闭副窗口、窗口间独立渲染与输入
 - 显示刷新率 VSync 调度：`FlutterVsyncScheduler` 按 `QScreen::refreshRate()`（60Hz 实测帧间隔 16.67ms、投递延迟中位数约 0.6ms）生成绝对时间网格，独立线程高精度定时 + GUI 线程投递 `FlutterEngineOnVsync`；OpenGL 上下文 `swapInterval = 0` 只保留单一节流机制；窗口切换显示器/刷新率变化自动跟随，引擎关闭前归还全部 baton
 - 模块化架构：`QFlutterApplication` / `FlutterEngineManager` / `FlutterViewManager` / `QtWindowManager` / `FlutterRenderer` / `FlutterTaskRunner` / `FlutterVsyncScheduler` / `FlutterPlatformChannel`
-- 插件化平台通道：`FlutterPlugin` 插件基类 + `PluginLoader` 加载器 + `WindowPlugin`（`qflutter/window`）+ `TextInputPlugin`（`flutter/textinput`）+ `MouseCursorPlugin`（`flutter/mousecursor`），新增通道只需实现插件类并在 `PluginLoader::loadBuiltins()` 注册
+- 插件化平台通道：`FlutterPlugin` 插件基类 + `PluginLoader` 加载器 + `WindowPlugin`（`qflutter/window`）+ `TextInputPlugin`（`flutter/textinput`）+ `MouseCursorPlugin`（`flutter/mousecursor`）+ `LifecyclePlugin`（`flutter/lifecycle`）+ `SettingsPlugin`（`flutter/settings`），新增通道只需实现插件类并在 `PluginLoader::loadBuiltins()` 注册；插件基类提供 `onEngineStarted` / `onEngineStopping` 钩子，供需要向 Dart 推送状态的插件在引擎就绪时发送初始值
 - 键盘 / 文本输入（IME）：原生 IME 组合（候选窗定位到 Flutter 光标、密码框 `obscureText`）、英文字符与中文提交、Backspace / Delete / Enter（单行 `done` 提交、多行换行）、方向键 / Home / End / Tab 焦点切换 / Shift 选区 / Ctrl+A·C·X·V（导航与快捷键转发到 Flutter 框架执行）；`flutter_app/lib/input_test_page.dart` 提供单行 / 多行 / 密码测试页，主窗口 `输入测试窗口 / IME Test` 按钮打开独立子窗口测试
 - 鼠标光标：`MouseCursorPlugin` 实现 `flutter/mousecursor` 通道的 `activateSystemCursor`，把框架 `SystemMouseCursors` 的全部 kind 映射为 Qt 光标（`click`→手型、`text`→I 型、`grab`/`grabbing`→抓手、`resize*`→方向/对角箭头、`none`→隐藏等），按 device（即 viewId）对相应窗口 `QWindow::setCursor`，按钮悬停、文本框、拖拽等场景光标随框架切换；`flutter_app/lib/cursor_test_page.dart` 提供逐秒循环全部 kind 的光标测试页（主界面「光标测试 / Cursor Test」按钮打开，或构建时加 `--dart-define=QFLUTTER_CURSOR_TEST=true` 直接作为主页面）
+- 应用生命周期与系统设置：`LifecyclePlugin` 监听全部窗口的可见/最小化/焦点变化并通过 `AppLifecycleTracker` 推导 `resumed` / `inactive` / `hidden`，合并同一轮事件后经 `flutter/lifecycle`（StringCodec）发送；`SettingsPlugin` 读取 Windows 深浅色/高对比度、文字缩放与 24 小时制，经 `flutter/settings`（JSONMessageCodec 原始 JSON 对象，由引擎转发到 Dart `PlatformDispatcher`）在启动时及变化时推送。`flutter_app/lib/system_test_page.dart` 测试页（主界面「生命周期/设置 / Lifecycle & Settings」按钮打开）实时显示 Dart 收到的生命周期状态、平台亮度、文字缩放与 24 小时制，并记录生命周期迁移历史；`tests/plugin_tests.cpp`（目标 `qflutter_plugin_tests`）覆盖状态机、消息名称与设置 JSON 编码
 - 消息编解码与 BasicMessageChannel：`StandardMessageCodec`（13 种类型标签、8/4 字节对齐、嵌套/类型化数组、任意类型 Map key，并暴露流式 `Reader` / `Writer`）与 `JSONMessageCodec`（UTF-8 JSON，保留 int/double/-0.0，拒绝 NaN/Infinity 与非字符串 Map key）已实现为可复用宿主编解码器；`FlutterMethodCodec` 复用 `StandardMessageCodec` 实现 `StandardMethodCodec`（方法调用解码、0/1 响应信封，`FlutterMethodCall` 保留完整 `FlutterValue` 参数），`FlutterJSONMethodCodec` 基于 `JSONMessageCodec` 实现 JSON 方法通道；`CodecTestPlugin` 提供 `qflutter/codec/standard` 与 `qflutter/codec/json` 两个回显通道，`flutter_app/lib/codec_test_page.dart` 测试页（主界面「编解码测试 / Codec Test」按钮打开）逐项校验 35 个 Standard 用例与 24 个 JSON 用例的往返类型与内容；`tests/codec_tests.cpp`（目标 `qflutter_codec_tests`）覆盖值往返、流式对齐、方法调用/信封字节格式与 JSON 方法通道
 - 日志模块 `include/log/log.h`：提供 `logD` / `logI` / `logW` / `logE` 函数（分别对应 `qDebug` / `qInfo` / `qWarning` / `qCritical`），统一输出 `[QFlutter][scope] ...`（scope：`app` / `engine` / `view` / `window` / `render` / `platform` / `input`），记录引擎生命周期、视图添加/移除、窗口事件与平台通道调用
 - 平台通道示例插件 `qflutter_window`：`getSize` / `setSize` / `setMinSize` / `center`（可指定 `viewId`）、`openWindow` / `closeWindow`
@@ -379,7 +393,7 @@ QFlutter/
 **未完成 (Not yet implemented)**
 
 - 无障碍
-- 生命周期暂停/恢复
+- 应用退出请求（`System.requestAppExit`）与 `paused` / `detached` 生命周期状态（桌面端当前只推送 `resumed` / `inactive` / `hidden`）
 - Linux / macOS 实测（目前仅在 Windows 上验证）
 - 平台视图（platform views）合成；多窗口下的完整焦点/窗口层级 API
 

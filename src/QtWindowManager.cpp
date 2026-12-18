@@ -7,6 +7,8 @@
 
 using namespace QFlutterLog;
 
+QtWindowManager::QtWindowManager(QObject* parent) : QObject(parent) {}
+
 QtWindowManager::~QtWindowManager() {
     const QList<QtWindow*> windows = m_windows;
     m_windows.clear();
@@ -26,6 +28,7 @@ QtWindow* QtWindowManager::createWindow(FlutterViewId viewId, const QString& tit
     QObject::connect(window, &QObject::destroyed, [this, window] {
         m_windows.removeAll(window);
     });
+    emit windowCreated(window);
     return window;
 }
 

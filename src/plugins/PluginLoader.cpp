@@ -2,7 +2,9 @@
 
 #include "log/log.h"
 #include "plugins/CodecTestPlugin.h"
+#include "plugins/LifecyclePlugin.h"
 #include "plugins/MouseCursorPlugin.h"
+#include "plugins/SettingsPlugin.h"
 #include "plugins/TextInputPlugin.h"
 #include "plugins/WindowPlugin.h"
 
@@ -25,6 +27,8 @@ int PluginLoader::loadBuiltins() {
     if (load(std::make_unique<WindowPlugin>())) ++loaded;
     if (load(std::make_unique<TextInputPlugin>())) ++loaded;
     if (load(std::make_unique<MouseCursorPlugin>())) ++loaded;
+    if (load(std::make_unique<LifecyclePlugin>())) ++loaded;
+    if (load(std::make_unique<SettingsPlugin>())) ++loaded;
     if (load(std::make_unique<CodecTestPlugin>(QStringLiteral("qflutter/codec/standard"),
                                                CodecTestPlugin::Codec::Standard))) {
         ++loaded;
@@ -76,6 +80,18 @@ QStringList PluginLoader::channels() const {
     QStringList names;
     for (const auto& plugin : m_plugins) names.append(plugin->channel());
     return names;
+}
+
+void PluginLoader::notifyEngineStarted() {
+    for (const auto& plugin : m_plugins) {
+        if (plugin) plugin->onEngineStarted();
+    }
+}
+
+void PluginLoader::notifyEngineStopping() {
+    for (const auto& plugin : m_plugins) {
+        if (plugin) plugin->onEngineStopping();
+    }
 }
 
 void PluginLoader::unloadAll() {

@@ -4,6 +4,7 @@ import 'package:qflutter_window/qflutter_window.dart';
 import 'codec_test_page.dart';
 import 'cursor_test_page.dart';
 import 'input_test_page.dart';
+import 'system_test_page.dart';
 
 /// Views that render the keyboard / IME input test page instead of the demo.
 final ValueNotifier<Set<int>> inputTestViews =
@@ -16,6 +17,10 @@ final ValueNotifier<Set<int>> cursorTestViews =
 /// Views that render the codec (StandardMessageCodec / JSONMessageCodec) test
 /// page instead of the demo.
 final ValueNotifier<Set<int>> codecTestViews =
+    ValueNotifier<Set<int>>(<int>{});
+
+/// Views that render the lifecycle / settings test page instead of the demo.
+final ValueNotifier<Set<int>> systemTestViews =
     ValueNotifier<Set<int>>(<int>{});
 
 /// Build with `--dart-define=QFLUTTER_CURSOR_TEST=true` to show the cursor test
@@ -71,6 +76,7 @@ class _MultiViewAppState extends State<MultiViewApp>
         inputTestViews,
         cursorTestViews,
         codecTestViews,
+        systemTestViews,
       ]),
       builder: (context, _) {
         return ViewCollection(
@@ -90,6 +96,9 @@ class _MultiViewAppState extends State<MultiViewApp>
   Widget _pageForView(int viewId) {
     if (kCursorTestMain || cursorTestViews.value.contains(viewId)) {
       return CursorTestPage(viewId: viewId);
+    }
+    if (systemTestViews.value.contains(viewId)) {
+      return SystemTestPage(viewId: viewId);
     }
     if (codecTestViews.value.contains(viewId)) {
       return CodecTestPage(viewId: viewId);
@@ -253,6 +262,19 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
+  Future<void> _openSystemTestWindow() async {
+    try {
+      final viewId = await QFlutterWindow.openWindow(
+        width: 760,
+        height: 600,
+        title: 'QFlutter System Test',
+      );
+      systemTestViews.value = <int>{...systemTestViews.value, viewId};
+    } on QFlutterWindowException catch (error) {
+      _showError(error);
+    }
+  }
+
   Future<void> _closeWindow() async {
     try {
       await QFlutterWindow.closeWindow(_viewId);
@@ -335,6 +357,11 @@ class _MyHomePageState extends State<MyHomePage> {
               onPressed: _openCodecTestWindow,
               icon: const Icon(Icons.swap_horiz),
               label: const Text('编解码测试 / Codec Test'),
+            ),
+            FilledButton.icon(
+              onPressed: _openSystemTestWindow,
+              icon: const Icon(Icons.tune),
+              label: const Text('生命周期/设置 / Lifecycle & Settings'),
             ),
             FilledButton.tonal(
               onPressed: () => _resizeWindow(900, 600),

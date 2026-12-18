@@ -44,6 +44,17 @@ public:
         return true;
     }
 
+    /// Called on the platform (GUI) thread once the Flutter engine is running
+    /// and the implicit view is ready. Plugins that push state to Dart (for
+    /// example flutter/lifecycle and flutter/settings) send their initial
+    /// state here; the engine caches messages received before the Dart isolate
+    /// is running and flushes them on startup.
+    virtual void onEngineStarted() {}
+
+    /// Called on the platform (GUI) thread before the engine is stopped, while
+    /// it is still running. Plugins should stop timers and pending pushes here.
+    virtual void onEngineStopping() {}
+
     /// Handles a raw platform message payload and returns the encoded reply
     /// envelope for the plugin's channel codec. The default implementation
     /// decodes StandardMethodCodec and calls handleMethodCall().

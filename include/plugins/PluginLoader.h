@@ -25,8 +25,9 @@ public:
     /// Sets the host services handed to plugins on initialize().
     void setContext(const PluginContext& context);
 
-    /// Loads the plugins built into QFlutter (currently "qflutter/window").
-    /// Returns the number of plugins loaded successfully.
+    /// Loads the plugins built into QFlutter (window, IME, mouse cursor,
+    /// lifecycle, settings and codec test channels). Returns the number of
+    /// plugins loaded successfully.
     int loadBuiltins();
 
     /// Adds a plugin instance and initializes it. Takes ownership on success,
@@ -40,6 +41,11 @@ public:
     /// Channel names of all loaded plugins, in load order.
     QStringList channels() const;
     int size() const { return static_cast<int>(m_plugins.size()); }
+
+    /// Calls onEngineStarted() on every loaded plugin (engine is running).
+    void notifyEngineStarted();
+    /// Calls onEngineStopping() on every loaded plugin (before engine stop).
+    void notifyEngineStopping();
 
     /// Calls shutdown() on every plugin and destroys them. Idempotent.
     void unloadAll();

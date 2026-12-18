@@ -63,3 +63,7 @@ scenegraph/
 Thumbs.db
 .DS_Store
 .workbuddy/
+
+# --- Packaged releases (local build output) ---------------------------------
+dist/
+dist_*/

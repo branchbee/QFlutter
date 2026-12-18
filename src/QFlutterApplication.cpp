@@ -351,6 +351,7 @@ void QFlutterApplication::stopModules() {
     // (the embedder requires all batons to be returned by shutdown).
     m_vsync.shutdown();
     m_taskRunner.clearPendingTasks();
+    m_pluginLoader.notifyEngineStopping();
     m_engineManager.stop();
     m_viewManager.clearAll();
     m_renderer.shutdown();
@@ -415,6 +416,9 @@ bool QFlutterApplication::startEngine() {
     // The implicit view (id 0) is created by the engine at startup. Mark it
     // usable and push the initial metrics of the main window.
     m_viewManager.onEngineStarted();
+    // Let plugins that push state to Dart (lifecycle, settings) send their
+    // initial values now that the engine is running and the view is ready.
+    m_pluginLoader.notifyEngineStarted();
     logI(kEngine) << "engine started (implicit view" << kImplicitViewId << "ready)";
     return true;
 }

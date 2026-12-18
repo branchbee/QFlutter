@@ -123,13 +123,17 @@ add_executable(qflutter
   src/FlutterTaskRunner.cpp
   src/FlutterVsyncScheduler.cpp
   src/FlutterPlatformChannel.cpp
+  src/plugins/AppLifecycle.cpp
   src/plugins/CodecTestPlugin.cpp
   src/plugins/FlutterJSONMethodCodec.cpp
   src/plugins/FlutterMethodCodec.cpp
   src/plugins/FlutterPlugin.cpp
   src/plugins/JSONMessageCodec.cpp
+  src/plugins/LifecyclePlugin.cpp
   src/plugins/MouseCursorPlugin.cpp
+  src/plugins/SettingsPlugin.cpp
   src/plugins/StandardMessageCodec.cpp
+  src/plugins/SystemSettings.cpp
   src/plugins/PluginLoader.cpp
   src/plugins/TextInputPlugin.cpp
   src/plugins/WindowPlugin.cpp
@@ -144,13 +148,17 @@ add_executable(qflutter
   include/FlutterVsyncScheduler.h
   include/FlutterPlatformChannel.h
   include/QtWindow.h
+  include/plugins/AppLifecycle.h
   include/plugins/CodecTestPlugin.h
   include/plugins/FlutterPlugin.h
   include/plugins/FlutterJSONMethodCodec.h
   include/plugins/FlutterMethodCodec.h
   include/plugins/JSONMessageCodec.h
+  include/plugins/LifecyclePlugin.h
   include/plugins/MouseCursorPlugin.h
+  include/plugins/SettingsPlugin.h
   include/plugins/StandardMessageCodec.h
+  include/plugins/SystemSettings.h
   include/plugins/PluginLoader.h
   include/plugins/TextInputPlugin.h
   include/plugins/WindowPlugin.h
@@ -328,6 +336,19 @@ if(BUILD_TESTING)
   )
   target_link_libraries(qflutter_codec_tests PRIVATE Qt6::Core)
   add_test(NAME codec_tests COMMAND qflutter_codec_tests)
+
+  add_executable(qflutter_plugin_tests
+    tests/plugin_tests.cpp
+    src/plugins/AppLifecycle.cpp
+    src/plugins/JSONMessageCodec.cpp
+    src/plugins/StandardMessageCodec.cpp
+    src/plugins/SystemSettings.cpp
+  )
+  target_include_directories(qflutter_plugin_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  )
+  target_link_libraries(qflutter_plugin_tests PRIVATE Qt6::Core)
+  add_test(NAME plugin_tests COMMAND qflutter_plugin_tests)
 endif()
 
 # Optional convenience target: `cmake --build <build-dir> --target deploy`
