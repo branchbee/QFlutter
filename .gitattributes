@@ -1,0 +1,74 @@
+# Git attributes for QFlutter
+#
+# Language layout / 语言构成:
+#   C++ (C++17, Qt 6 QWindow + Flutter Embedder C API) -> include/, src/, tests/
+#   Dart / Flutter                                      -> flutter_app/lib/, flutter_app/test/, plugins/*/lib/
+#   CMake                                               -> CMakeLists.txt, flutter_app/windows/**/CMakeLists.txt
+#   Markdown                                            -> README.md, design.md, docs
+#   Windows Resource (RC)                               -> flutter_app/windows/runner/*.rc
+#
+# Note: Dart is the only Flutter-facing language; the host side is plain C++
+# (no QML/QJSEngine). The embedder SDK under flutter_embedder_sdk/ is vendored
+# and should not count toward this project's language statistics.
+
+# --- Line endings -----------------------------------------------------------
+# Store everything as LF in the repository; check out LF on every platform.
+# (Source files are already committed as LF; CRLF working copies are
+# normalized transparently and will not show up as modifications.)
+* text=auto eol=lf
+
+# Windows-only scripts, if ever added, are expected to keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# --- Source code ------------------------------------------------------------
+*.c            text
+*.cc           text
+*.cpp          text
+*.cxx          text
+*.h            text
+*.hh           text
+*.hpp          text
+*.hxx          text
+*.inl          text
+*.dart         text
+*.cmake        text
+*.txt          text
+*.md           text
+*.json         text
+*.yaml         text
+*.yml          text
+*.xml          text
+*.rc           text
+*.manifest     text
+
+# Headers in this project are C++ (Qt/Embedder API), not C.
+*.h linguist-language=C++
+*.hpp linguist-language=C++
+
+# --- Binary files (never convert line endings, no textual diff) -----------
+*.gif          binary
+*.png          binary
+*.jpg          binary
+*.jpeg         binary
+*.ico          binary
+*.icns         binary
+*.dll          binary
+*.exe          binary
+*.so           binary
+*.dylib        binary
+*.a            binary
+*.lib          binary
+*.pdb          binary
+*.ttf          binary
+*.otf          binary
+*.woff         binary
+*.woff2        binary
+*.zip          binary
+*.pdf          binary
+flutter_embedder_sdk/**/*.dat binary
+
+# --- Language stats / diff behaviour ----------------------------------------
+# Third-party Flutter Embedder SDK: exclude from language stats and diffs.
+flutter_embedder_sdk/** linguist-vendored
