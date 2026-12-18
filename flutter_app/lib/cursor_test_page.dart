@@ -88,21 +88,22 @@ class _CursorTestPageState extends State<CursorTestPage> {
   }
 
   void _toggleCycle() {
-    setState(() {
-      _cycling = !_cycling;
-      if (_cycling) {
-        _startCycle();
-      } else {
-        _timer?.cancel();
-      }
-    });
+    if (_cycling) {
+      _timer?.cancel();
+      setState(() => _cycling = false);
+    } else {
+      setState(() => _cycling = true);
+      _startCycle();
+    }
   }
 
   void _pick(String kind) {
+    final index = _kinds.indexOf(kind);
+    if (index < 0) return;
     _timer?.cancel();
     setState(() {
       _cycling = false;
-      _index = _kinds.indexOf(kind);
+      _index = index;
     });
     _activate(kind);
   }
@@ -117,6 +118,29 @@ class _CursorTestPageState extends State<CursorTestPage> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = ColorScheme.fromSeed(seedColor: Colors.indigo);
+    // This page is rendered directly inside a View (not inside the demo's
+    // MaterialApp), so it must provide its own MaterialApp ancestor for
+    // Scaffold / AppBar / MaterialLocalizations just like InputTestPage.
+    return MaterialApp(
+      title: 'QFlutter Cursor Test',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: scheme,
+        appBarTheme: AppBarTheme(
+          backgroundColor: scheme.primary,
+          foregroundColor: scheme.onPrimary,
+        ),
+        scaffoldBackgroundColor: Color.alphaBlend(
+          scheme.primary.withValues(alpha: 0.06),
+          scheme.surface,
+        ),
+      ),
+      home: Builder(builder: _buildPage),
+    );
+  }
+
+  Widget _buildPage(BuildContext context) {
     final kind = _kinds[_index];
     return Scaffold(
       appBar: AppBar(

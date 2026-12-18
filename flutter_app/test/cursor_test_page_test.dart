@@ -25,9 +25,9 @@ void main() {
   testWidgets('CursorTestPage cycles SystemMouseCursors kinds over time', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(home: CursorTestPage(viewId: 3)),
-    );
+    // Pump without any MaterialApp wrapper: the page is rendered straight
+    // into a View in the host, so it must provide MaterialApp itself.
+    await tester.pumpWidget(const CursorTestPage(viewId: 3));
 
     // First kind is activated immediately, then one per second.
     expect(calls.last, {'device': 3, 'kind': 'basic'});
@@ -44,9 +44,7 @@ void main() {
   testWidgets('picking a kind pauses the cycle and sends that kind', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(home: CursorTestPage(viewId: 7)),
-    );
+    await tester.pumpWidget(const CursorTestPage(viewId: 7));
     expect(calls.last, {'device': 7, 'kind': 'basic'});
 
     final chip = find.widgetWithText(ChoiceChip, 'text');
@@ -73,13 +71,11 @@ void main() {
   testWidgets('disposing the page restores the basic cursor', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(home: CursorTestPage(viewId: 0)),
-    );
+    await tester.pumpWidget(const CursorTestPage(viewId: 0));
     await tester.pump(const Duration(seconds: 1));
     expect(calls.last['kind'], 'click');
 
-    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await tester.pumpWidget(const SizedBox());
     expect(calls.last, {'device': 0, 'kind': 'basic'});
   });
 
@@ -91,9 +87,7 @@ void main() {
       throw PlatformException(code: 'INVALID_ARGS', message: 'bad cursor');
     });
 
-    await tester.pumpWidget(
-      const MaterialApp(home: CursorTestPage(viewId: 1)),
-    );
+    await tester.pumpWidget(const CursorTestPage(viewId: 1));
     await tester.pump();
 
     expect(
