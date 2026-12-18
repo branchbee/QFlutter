@@ -123,9 +123,12 @@ add_executable(qflutter
   src/FlutterTaskRunner.cpp
   src/FlutterVsyncScheduler.cpp
   src/FlutterPlatformChannel.cpp
+  src/plugins/CodecTestPlugin.cpp
   src/plugins/FlutterMethodCodec.cpp
   src/plugins/FlutterPlugin.cpp
+  src/plugins/JSONMessageCodec.cpp
   src/plugins/MouseCursorPlugin.cpp
+  src/plugins/StandardMessageCodec.cpp
   src/plugins/PluginLoader.cpp
   src/plugins/TextInputPlugin.cpp
   src/plugins/WindowPlugin.cpp
@@ -140,9 +143,12 @@ add_executable(qflutter
   include/FlutterVsyncScheduler.h
   include/FlutterPlatformChannel.h
   include/QtWindow.h
+  include/plugins/CodecTestPlugin.h
   include/plugins/FlutterPlugin.h
   include/plugins/FlutterMethodCodec.h
+  include/plugins/JSONMessageCodec.h
   include/plugins/MouseCursorPlugin.h
+  include/plugins/StandardMessageCodec.h
   include/plugins/PluginLoader.h
   include/plugins/TextInputPlugin.h
   include/plugins/WindowPlugin.h

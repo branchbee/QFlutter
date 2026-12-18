@@ -101,6 +101,8 @@ FlutterVsyncScheduler    FlutterPlatformChannel
 | `WindowPlugin` | 插件类：实现 `qflutter/window` 通道（`getSize` / `setSize` / `setMinSize` / `center` / `createWindow` / `closeWindow`） |
 | `TextInputPlugin` | 键盘 / 文本输入（IME）插件：实现 `flutter/textinput` 通道（JSONMethodCodec），处理 `setClient` / `show` / `hide` / `setEditingState` / `setCaretRect` / `setEditableSizeAndTransform`，回推 `updateEditingState` / `performAction`，并把导航键与修饰键转发给框架（`FlutterEngineSendKeyEvent` + `flutter/keyevent` 原始键事件） |
 | `MouseCursorPlugin` | 鼠标光标插件：实现 `flutter/mousecursor` 通道（StandardMethodCodec），处理 `activateSystemCursor`，把框架 `SystemMouseCursors` 的 kind（`click` / `text` / `grab` / `resize*` 等）映射为 `Qt::CursorShape`，按 device（即 viewId）调用 `QWindow::setCursor`，使按钮悬停变手型、文本框变 I 型光标等 |
+| `StandardMessageCodec` / `JSONMessageCodec` | 通用消息编解码器：完整实现 Dart `StandardMessageCodec`（null / bool / int32 / int64 / float64 / String / Uint8List / Int32List / Int64List / Float32List / Float64List / List / Map（任意键），含对齐与小端字节序）与 `JSONMessageCodec`（UTF-8 JSON，保留 int/double 与 -0.0 区分，校验非法 UTF-8 / JSON），顶层 null 按 Dart 约定编码为 null 消息 |
+| `CodecTestPlugin` | 编解码测试插件：为 `qflutter/codec/standard`（StandardMessageCodec）与 `qflutter/codec/json`（JSONMessageCodec）两个 BasicMessageChannel 提供回显（解码来包后按对应编码回发），配合测试页验证宿主与 Dart 编解码互通 |
 | `FlutterPlugin` / `FlutterMethodCodec` | 插件基类（`channel` / `initialize` / `handleMethodCall` / `shutdown`）与可复用的标准编解码工具 |
 
 模块通过 `FlutterEngineBaton`（传给 `FlutterEngineInitialize` 的 `user_data`）把引擎回调路由到对应模块。
@@ -123,6 +125,8 @@ The host is split into logical modules (separate `.h/.cpp` files in one executab
 | `WindowPlugin` | Plugin class implementing the `qflutter/window` channel (`getSize` / `setSize` / `setMinSize` / `center` / `createWindow` / `closeWindow`) |
 | `TextInputPlugin` | Keyboard / text input (IME) plugin implementing the `flutter/textinput` channel (JSONMethodCodec): handles `setClient` / `show` / `hide` / `setEditingState` / `setCaretRect` / `setEditableSizeAndTransform`, pushes `updateEditingState` / `performAction` back to Dart, and forwards navigation/modifier keys to the framework (`FlutterEngineSendKeyEvent` + raw `flutter/keyevent` key messages) |
 | `MouseCursorPlugin` | Mouse cursor plugin implementing the `flutter/mousecursor` channel (StandardMethodCodec): handles `activateSystemCursor`, maps the framework's `SystemMouseCursors` kind (`click` / `text` / `grab` / `resize*`, ...) to a `Qt::CursorShape` and applies it per device (the view id) via `QWindow::setCursor`, so hovering a button shows a hand cursor, a text field an I-beam, etc. |
+| `StandardMessageCodec` / `JSONMessageCodec` | General message codecs: full host implementations of Dart's `StandardMessageCodec` (null / bool / int32 / int64 / float64 / String / Uint8List / Int32List / Int64List / Float32List / Float64List / List / Map with arbitrary keys, including alignment and little-endian layout) and `JSONMessageCodec` (UTF-8 JSON preserving int vs double and -0.0, rejecting invalid UTF-8 / JSON); top-level null follows Dart's convention and encodes as a null message |
+| `CodecTestPlugin` | Codec test plugin: echo plugins for two BasicMessageChannels, `qflutter/codec/standard` (StandardMessageCodec) and `qflutter/codec/json` (JSONMessageCodec), which decode each incoming message and re-encode the value with the matching codec; paired with the codec test page to verify host <-> Dart interoperability |
 | `FlutterPlugin` / `FlutterMethodCodec` | Plugin base class (`channel` / `initialize` / `handleMethodCall` / `shutdown`) and reusable codec helpers |
 
 Engine callbacks are routed to the owning module through `FlutterEngineBaton` (the `user_data` passed to `FlutterEngineInitialize`).
@@ -177,10 +181,13 @@ QFlutter/
 │   ├── plugins/
 │   │   ├── FlutterPlugin.h          # 插件基类与宿主上下文 (plugin interface)
 │   │   ├── FlutterMethodCodec.h     # StandardMethodCodec 编解码 (method codec)
+│   │   ├── StandardMessageCodec.h   # StandardMessageCodec 值模型与编解码 (standard message codec)
+│   │   ├── JSONMessageCodec.h       # JSONMessageCodec 编解码 (JSON message codec)
 │   │   ├── PluginLoader.h           # 插件加载器 (plugin loader)
 │   │   ├── WindowPlugin.h           # qflutter/window 插件 (window plugin)
 │   │   ├── TextInputPlugin.h        # 键盘/文本输入（IME）插件 (text input plugin)
-│   │   └── MouseCursorPlugin.h      # flutter/mousecursor 鼠标光标插件 (mouse cursor plugin)
+│   │   ├── MouseCursorPlugin.h      # flutter/mousecursor 鼠标光标插件 (mouse cursor plugin)
+│   │   └── CodecTestPlugin.h        # 编解码回显测试插件 (codec test plugin)
 │   └── log/
 │       └── log.h                    # 日志模块接口：logD/logI/logW/logE (logging API)
 ├── src/                             # 源码实现 (implementations)
@@ -196,10 +203,13 @@ QFlutter/
 │   ├── QtWindow.cpp
 │   ├── plugins/
 │   │   ├── FlutterMethodCodec.cpp
+│   │   ├── StandardMessageCodec.cpp     # 标准二进制消息编解码 (standard message codec)
+│   │   ├── JSONMessageCodec.cpp         # UTF-8 JSON 消息编解码 (JSON message codec)
 │   │   ├── PluginLoader.cpp
 │   │   ├── WindowPlugin.cpp
 │   │   ├── TextInputPlugin.cpp          # 插件实现 (plugin implementation)
-│   │   └── MouseCursorPlugin.cpp        # 鼠标光标插件 (mouse cursor plugin)
+│   │   ├── MouseCursorPlugin.cpp        # 鼠标光标插件 (mouse cursor plugin)
+│   │   └── CodecTestPlugin.cpp          # 编解码回显测试插件 (codec test plugin)
 │   └── log/
 │       └── log.cpp                  # 日志模块实现 (logging implementation)
 ├── flutter_app/               # Flutter 示例工程 (demo Flutter app)
@@ -358,6 +368,7 @@ QFlutter/
 - 插件化平台通道：`FlutterPlugin` 插件基类 + `PluginLoader` 加载器 + `WindowPlugin`（`qflutter/window`）+ `TextInputPlugin`（`flutter/textinput`）+ `MouseCursorPlugin`（`flutter/mousecursor`），新增通道只需实现插件类并在 `PluginLoader::loadBuiltins()` 注册
 - 键盘 / 文本输入（IME）：原生 IME 组合（候选窗定位到 Flutter 光标、密码框 `obscureText`）、英文字符与中文提交、Backspace / Delete / Enter（单行 `done` 提交、多行换行）、方向键 / Home / End / Tab 焦点切换 / Shift 选区 / Ctrl+A·C·X·V（导航与快捷键转发到 Flutter 框架执行）；`flutter_app/lib/input_test_page.dart` 提供单行 / 多行 / 密码测试页，主窗口 `输入测试窗口 / IME Test` 按钮打开独立子窗口测试
 - 鼠标光标：`MouseCursorPlugin` 实现 `flutter/mousecursor` 通道的 `activateSystemCursor`，把框架 `SystemMouseCursors` 的全部 kind 映射为 Qt 光标（`click`→手型、`text`→I 型、`grab`/`grabbing`→抓手、`resize*`→方向/对角箭头、`none`→隐藏等），按 device（即 viewId）对相应窗口 `QWindow::setCursor`，按钮悬停、文本框、拖拽等场景光标随框架切换；`flutter_app/lib/cursor_test_page.dart` 提供逐秒循环全部 kind 的光标测试页（主界面「光标测试 / Cursor Test」按钮打开，或构建时加 `--dart-define=QFLUTTER_CURSOR_TEST=true` 直接作为主页面）
+- 消息编解码与 BasicMessageChannel：`StandardMessageCodec`（13 种类型标签、8/4 字节对齐、嵌套/类型化数组、任意类型 Map key）与 `JSONMessageCodec`（UTF-8 JSON，保留 int/double/-0.0，拒绝 NaN/Infinity 与非字符串 Map key）已实现为可复用宿主编解码器；`CodecTestPlugin` 提供 `qflutter/codec/standard` 与 `qflutter/codec/json` 两个回显通道，`flutter_app/lib/codec_test_page.dart` 测试页（主界面「编解码测试 / Codec Test」按钮打开）逐项校验 35 个 Standard 用例与 24 个 JSON 用例的往返类型与内容
 - 日志模块 `include/log/log.h`：提供 `logD` / `logI` / `logW` / `logE` 函数（分别对应 `qDebug` / `qInfo` / `qWarning` / `qCritical`），统一输出 `[QFlutter][scope] ...`（scope：`app` / `engine` / `view` / `window` / `render` / `platform` / `input`），记录引擎生命周期、视图添加/移除、窗口事件与平台通道调用
 - 平台通道示例插件 `qflutter_window`：`getSize` / `setSize` / `setMinSize` / `center`（可指定 `viewId`）、`openWindow` / `closeWindow`
 

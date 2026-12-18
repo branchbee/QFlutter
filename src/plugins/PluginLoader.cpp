@@ -1,6 +1,7 @@
 #include "plugins/PluginLoader.h"
 
 #include "log/log.h"
+#include "plugins/CodecTestPlugin.h"
 #include "plugins/MouseCursorPlugin.h"
 #include "plugins/TextInputPlugin.h"
 #include "plugins/WindowPlugin.h"
@@ -24,6 +25,14 @@ int PluginLoader::loadBuiltins() {
     if (load(std::make_unique<WindowPlugin>())) ++loaded;
     if (load(std::make_unique<TextInputPlugin>())) ++loaded;
     if (load(std::make_unique<MouseCursorPlugin>())) ++loaded;
+    if (load(std::make_unique<CodecTestPlugin>(QStringLiteral("qflutter/codec/standard"),
+                                               CodecTestPlugin::Codec::Standard))) {
+        ++loaded;
+    }
+    if (load(std::make_unique<CodecTestPlugin>(QStringLiteral("qflutter/codec/json"),
+                                               CodecTestPlugin::Codec::Json))) {
+        ++loaded;
+    }
 
     if (loaded > 0) {
         logI(kPlatform) << "loaded" << loaded << "plugin(s):" << channels().join(QStringLiteral(", "));

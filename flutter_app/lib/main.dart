@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:qflutter_window/qflutter_window.dart';
 
+import 'codec_test_page.dart';
 import 'cursor_test_page.dart';
 import 'input_test_page.dart';
 
@@ -10,6 +11,11 @@ final ValueNotifier<Set<int>> inputTestViews =
 
 /// Views that render the mouse-cursor test page instead of the demo.
 final ValueNotifier<Set<int>> cursorTestViews =
+    ValueNotifier<Set<int>>(<int>{});
+
+/// Views that render the codec (StandardMessageCodec / JSONMessageCodec) test
+/// page instead of the demo.
+final ValueNotifier<Set<int>> codecTestViews =
     ValueNotifier<Set<int>>(<int>{});
 
 /// Build with `--dart-define=QFLUTTER_CURSOR_TEST=true` to show the cursor test
@@ -61,7 +67,11 @@ class _MultiViewAppState extends State<MultiViewApp>
     final views = WidgetsBinding.instance.platformDispatcher.views.toList()
       ..sort((a, b) => a.viewId.compareTo(b.viewId));
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[inputTestViews, cursorTestViews]),
+      listenable: Listenable.merge(<Listenable>[
+        inputTestViews,
+        cursorTestViews,
+        codecTestViews,
+      ]),
       builder: (context, _) {
         return ViewCollection(
           views: <Widget>[
@@ -80,6 +90,9 @@ class _MultiViewAppState extends State<MultiViewApp>
   Widget _pageForView(int viewId) {
     if (kCursorTestMain || cursorTestViews.value.contains(viewId)) {
       return CursorTestPage(viewId: viewId);
+    }
+    if (codecTestViews.value.contains(viewId)) {
+      return CodecTestPage(viewId: viewId);
     }
     if (inputTestViews.value.contains(viewId)) {
       return InputTestPage(viewId: viewId);
@@ -227,6 +240,19 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
+  Future<void> _openCodecTestWindow() async {
+    try {
+      final viewId = await QFlutterWindow.openWindow(
+        width: 860,
+        height: 760,
+        title: 'QFlutter Codec Test',
+      );
+      codecTestViews.value = <int>{...codecTestViews.value, viewId};
+    } on QFlutterWindowException catch (error) {
+      _showError(error);
+    }
+  }
+
   Future<void> _closeWindow() async {
     try {
       await QFlutterWindow.closeWindow(_viewId);
@@ -304,6 +330,11 @@ class _MyHomePageState extends State<MyHomePage> {
               onPressed: _openCursorTestWindow,
               icon: const Icon(Icons.mouse_outlined),
               label: const Text('光标测试 / Cursor Test'),
+            ),
+            FilledButton.icon(
+              onPressed: _openCodecTestWindow,
+              icon: const Icon(Icons.swap_horiz),
+              label: const Text('编解码测试 / Codec Test'),
             ),
             FilledButton.tonal(
               onPressed: () => _resizeWindow(900, 600),

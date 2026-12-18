@@ -43,6 +43,13 @@ void FlutterPlatformChannel::handleMessage(const FlutterPlatformMessage* message
 void FlutterPlatformChannel::sendResponse(const FlutterPlatformMessage* message,
                                           const QByteArray& payload) {
     if (!m_engine || !message || !message->response_handle) return;
+    if (payload.isNull()) {
+        // A null QByteArray encodes a null platform message (Dart receives
+        // null instead of an empty byte buffer). Codecs such as
+        // JSONMessageCodec use this for a null reply.
+        m_engine->sendPlatformMessageResponse(message->response_handle, nullptr, 0);
+        return;
+    }
     m_engine->sendPlatformMessageResponse(
         message->response_handle,
         reinterpret_cast<const uint8_t*>(payload.constData()),
