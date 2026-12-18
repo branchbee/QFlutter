@@ -40,6 +40,7 @@
 - **编解码器**：完整实现 `StandardMessageCodec` 与 `JSONMessageCodec`，内置自测页通过 `qflutter/codec/standard` 与 `qflutter/codec/json` 回显校验（35 + 24 项全部通过）。
 - **生命周期与系统设置**：`LifecyclePlugin` + `SettingsPlugin` 同步 `resumed` / `inactive` / `hidden`、系统深浅色、文字缩放与 24 小时制。
 - **Flutter + Flame 小游戏**：内置 Brick Breaker（砖块破坏者），包含挡板、多球、道具、暂停与关卡，验证 Flutter 渲染栈在嵌入器上的表现。
+- **飞书风格聊天列表**：纯 Flutter 组件复刻飞书桌面端即时消息界面 —— 应用导航栏、消息分组栏（消息 / 未读 / @我 / 单聊 / 群聊 / 话题 / 机器人 / 免打扰，实时计数、可折叠）、会话列表（置顶、群头像九宫格、免打扰红点、未读数、`[有人@我]` / `[草稿]` 高亮、机器人 / 服务台 / 外部标签）与聊天面板（消息气泡、已读回执、表情回应、文件卡片、输入框草稿同步与发送）。
 - **运行日志与窗口控制**：分模块彩色日志（`app` / `engine` / `view` / `window` / `platform` 等）、窗口缩放 / 居中 / 最大化、关闭窗口时干净退出。
 
 **English**
@@ -52,13 +53,14 @@
 - **Codecs**: full `StandardMessageCodec` and `JSONMessageCodec` implementations; the built-in test page round-trips 35 + 24 cases through `qflutter/codec/standard` and `qflutter/codec/json`.
 - **Lifecycle & system settings**: `LifecyclePlugin` + `SettingsPlugin` report `resumed` / `inactive` / `hidden`, light / dark theme, text scale factor and 24-hour clock.
 - **Flutter + Flame mini game**: a built-in Brick Breaker (paddle, multi-ball, power-ups, pause, levels) exercising the Flutter rendering stack on the embedder.
+- **Feishu-style chat list**: a pure-Flutter recreation of the Feishu desktop messenger — app nav rail, message-group rail (消息 / 未读 / @我 / 单聊 / 群聊 / 话题 / 机器人 / 免打扰 with live counts and a collapse toggle), conversation list (pinned section, 2×2 group avatars, muted red dots, unread badges, highlighted `[有人@我]` / `[草稿]` previews, bot / service / external tags) and chat pane (bubbles, read receipts, reactions, file cards, draft-synced composer with send).
 - **Logging & window control**: per-module coloured logs, resize / center / maximize and a clean shutdown.
 
 ### 截图 / Screenshots
 
 以下截图均由真实 `QFlutter.exe` 运行时截取（1:1 逻辑像素）。All screenshots are captured from the real `QFlutter.exe` at 1:1 logical pixels.
 
-**主窗口与功能入口 / Main window** — 小游戏、纹理测试、WebView 纹理、新窗口、IME、光标、编解码、生命周期 / 设置与窗口尺寸控制。
+**主窗口与功能入口 / Main window** — 小游戏、纹理测试、WebView 纹理、飞书聊天列表、新窗口、IME、光标、编解码、生命周期 / 设置与窗口尺寸控制。
 
 ![Main window](docs/images/01_main_window.png)
 
@@ -86,6 +88,10 @@
 
 ![Lifecycle & settings](docs/images/07_system_test.png)
 
+**飞书风格聊天列表 / Feishu-style chat list** — 应用导航栏 + 消息分组栏 + 会话列表 + 聊天面板四栏布局，选中会话、未读 / @我 / 草稿高亮、免打扰红点、置顶分区与群聊详情。
+
+![Feishu-style chat list](docs/images/08_feishu_chat.png)
+
 > 交互动图见下一节「功能演示 / Feature demos」。
 
 ## 功能演示 / Feature demos
@@ -96,33 +102,41 @@
 
 ![Launch and main-window interaction](docs/gifs/01_launch_interaction.gif)
 
-Flutter 画面铺满 Qt `QWindow`；鼠标悬停（`New Window` 按钮高亮）与点击（FAB 计数 0 → 3）通过 Qt 指针事件送入引擎。
+Flutter 画面铺满 Qt `QWindow`；主窗口集中了全部功能入口（小游戏、纹理测试、WebView 纹理、新窗口、IME、光标、编解码、生命周期/设置）与窗口尺寸按钮；鼠标悬停（`New Window` 按钮高亮）与点击（FAB 计数 0 → 3）通过 Qt 指针事件送入引擎。
 
-Flutter content fills the Qt `QWindow`; hover (the `New Window` button highlights) and clicks (FAB counter 0 → 3) are delivered to the engine as Qt pointer events.
+Flutter content fills the Qt `QWindow`; the main window hosts every feature entry (Brick Breaker, Texture Test, WebView Texture, New Window, IME, Cursor, Codec, Lifecycle/Settings) plus the window size buttons; hover (the `New Window` button highlights) and clicks (FAB counter 0 → 3) are delivered to the engine as Qt pointer events.
 
 **窗口控制与视图铺满 / Window controls & fill-on-resize**
 
 ![Window controls](docs/gifs/02_window_controls.gif)
 
-通过 `qflutter_window` 插件依次调用 `setSize(900, 600)`、`setSize(1280, 800)`、`center()`，再双击标题栏最大化/还原；每次窗口尺寸变化后 Flutter 视图重新布局并铺满客户区，界面上的 `Window size` 文本同步更新。
+通过 `qflutter_window` 插件依次调用 `setSize(900, 600)`、`setSize(1280, 800)`、再切回 `setSize(900, 600)`；每次尺寸变化后 Flutter 视图重新布局并铺满客户区，界面上的 `Window size` 文本与按钮排布同步更新。
 
-The `qflutter_window` plugin calls `setSize(900, 600)`, `setSize(1280, 800)` and `center()`, then the title bar is double-clicked to maximize/restore; after every size change the Flutter view re-lays out to fill the client area and the on-screen `Window size` text updates.
+The `qflutter_window` plugin calls `setSize(900, 600)`, `setSize(1280, 800)` and then `setSize(900, 600)` again; after every size change the Flutter view re-lays out to fill the client area and the on-screen `Window size` text and button layout update accordingly.
 
 **单引擎多窗口 / One engine, multiple windows**
 
 ![Single engine multi-window](docs/gifs/03_multi_window.gif)
 
-主窗口（View 0，紫色）点击 `New Window` 创建副窗口（View 1、View 2，橙色主题）；三个窗口共享同一个引擎但各自拥有独立页面树与计数器；在副窗口里点 `Close Window` 会调用 `FlutterEngineRemoveView` 移除对应视图并销毁窗口，主窗口仍可继续交互。
+主窗口（View 0，紫色）点击 `New Window` 创建副窗口（View 1，橙色主题，800×600）；两个窗口共享同一个引擎但各自拥有独立页面树与计数器，各自点击 FAB 独立计数；在副窗口点击 `Close Window` 会调用 `FlutterEngineRemoveView` 移除对应视图并销毁窗口，主窗口仍可继续交互。
 
-`New Window` in the main window (View 0, purple) creates secondary windows (View 1 and View 2, orange theme). All windows share one engine but each keeps its own widget tree and counter; `Close Window` in a secondary window calls `FlutterEngineRemoveView`, removes that view and destroys the window, while the main window keeps running.
+`New Window` in the main window (View 0, purple) creates a secondary window (View 1, orange theme, 800×600). Both windows share one engine but each keeps its own widget tree and counter, so the FAB increments independently in each; `Close Window` in the secondary window calls `FlutterEngineRemoveView`, removes that view and destroys the window, while the main window keeps running.
 
 **运行日志 / Runtime log**
 
 ![Runtime log](docs/gifs/04_logs_lifecycle.gif)
 
-`logD/logI/logW/logE` 输出的真实日志：从 JIT 启动、引擎就绪、`view added 1`、`view removed 1`，到关闭主窗口后的引擎停止与 `exit code 0`；不同模块（`app` / `engine` / `view` / `window` / `platform`）用不同颜色区分。
+`logD/logI/logW/logE` 输出的真实日志（含 `qflutter/webtexture` 插件）：9 个插件加载、JIT 启动、引擎就绪、`view added 1`、`texture 1 registered`、WebView2 纹理创建 / 捕获 / 导航 / 首帧 GL 上传、`view removed 1`、纹理销毁，到关闭主窗口后的引擎停止与 `exit code 0`；不同模块（`app` / `engine` / `view` / `window` / `render` / `platform`）用不同颜色区分。
 
-Real output of `logD/logI/logW/logE`: JIT startup, engine ready, `view added 1`, `view removed 1`, and after closing the main window the engine shutdown and `exit code 0`; each module (`app` / `engine` / `view` / `window` / `platform`) has its own colour.
+Real output of `logD/logI/logW/logE` (including the `qflutter/webtexture` plugin): 9 plugins loaded, JIT startup, engine ready, `view added 1`, `texture 1 registered`, WebView2 texture create / capture / navigation / first GL upload, `view removed 1`, texture destroyed, and after closing the main window the engine shutdown and `exit code 0`; each module (`app` / `engine` / `view` / `window` / `render` / `platform`) has its own colour.
+
+**WebView2 离屏纹理 / WebView2 offscreen texture**
+
+![WebView2 offscreen texture](docs/gifs/05_webview_texture.gif)
+
+点击主窗口 `WebView 纹理 / WebView Texture` 打开 1120×780 窗口：离屏 WebView2 首页加载 `https://cn.bing.com/`（不截屏、不编码图片、无可见浏览器窗口）；鼠标在预览画面上点击「图片」进入必应图片搜索，再点击首张图片打开图片详情，事件经 `SendMouseInput` 转发；右侧遥测实时显示就绪状态、WebView2 版本、捕获帧、已提交帧、GL 上传、回读耗时与捕获帧率。
+
+`WebView 纹理 / WebView Texture` in the main window opens a 1120x780 window: the offscreen WebView2 loads `https://cn.bing.com/` on startup (no screen capture, no image encoding, no visible browser window). Clicking "图片" in the preview navigates to Bing image search and clicking the first result opens the image detail overlay; pointer events are forwarded through `SendMouseInput`. The telemetry panel on the right shows readiness, WebView2 version, pool/submitted frames, GL uploads, readback time and capture fps live.
 
 ## 架构 / Architecture
 
@@ -402,6 +416,24 @@ The `qflutter/webtexture` channel (`StandardMethodCodec`):
 
 "WebView 纹理 / WebView Texture" in the main window opens a 1120x780 secondary window: the left side shows the offscreen WebView2 live (**the homepage defaults to `https://cn.bing.com/`**; the "加载演示页面 / Demo HTML" button switches to the built-in demo page with an animated canvas, a Click me counter and a scrollable list) and forwards mouse move/clicks/right-click/wheel straight to the page; the right side pre-fills the URL field with `https://cn.bing.com/` and lets you load any URL, reload the demo page, switch the texture size (960x540 / 1280x720 / 640x360, recreating the texture) and shows readiness, error code, WebView2 version, sandbox fallback, pixel format, captured frames, submitted frames, GL uploads, readback time and capture fps.
 
+## 飞书风格聊天列表 / Feishu-style chat list
+
+`flutter_app/lib/feishu_chat_list_page.dart` 用纯 Flutter 组件（无图片资源、无第三方包）复刻飞书桌面端即时消息界面，主界面「飞书聊天列表 / Feishu Chat」按钮打开 1200×800 独立窗口。布局与配色取自飞书浅色主题（品牌蓝 `#3370FF`、选中行 `#E1EAFF`、危险红 `#F54A45`、文字 `#1F2329 / #8F959E`、边框 `#E5E6EB`、自己的气泡 `#D6E4FF`），字体优先 `Microsoft YaHei`。
+
+- **应用导航栏**：头像 + 在线状态点、消息 / 视频会议 / 日历（红点）/ 云文档 / 多维表格 / 工作台 / 通讯录 / 更多、底部帮助与设置；当前项蓝色高亮，消息图标带未读总数（超过 99 显示 `99+`），悬停有背景反馈与 Tooltip；点击其他入口显示占位页。
+- **消息分组栏**：分组图标 + 名称 + 红色计数（未读会话数、@我 数），点击按分组过滤会话，左上角按钮可折叠 / 展开分组栏。
+- **会话列表**：搜索框（`Ctrl+K` 聚焦、清空按钮、实时按名称 / 预览 / 草稿过滤、空状态提示）；置顶分区；40px 圆角方形头像（个人首字渐变、群聊 2×2 宫格）；名称 + 机器人 / 服务台 / 外部标签 + 时间；预览支持 `[草稿]`、`[有人@我]` 红色高亮，长时间与长预览省略；免打扰图标 + 红点或数字未读徽标（`99+` 封顶）；选中行高亮、悬停行浅灰；滚动条。
+- **聊天面板**：标题 + 成员数 + 标签与搜索 / 语音（视频）/ 更多按钮；消息气泡（时间分隔、发送者名称与头像、自己的浅蓝气泡、已读回执、表情回应、文件卡片）；输入框（工具栏、草稿自动回填并同步到列表预览、发送后追加气泡并把列表预览 / 时间更新为「我: …」「刚刚」、按钮禁用 / 悬停态）。
+- **交互与测试**：`flutter_app/test/feishu_chat_list_page_test.dart` 7 项 widget 测试覆盖布局与徽标、选中清除未读、搜索与 `Ctrl+K` 及空状态、全部分组过滤、草稿同步与发送、分组栏折叠展开、导航切换；`flutter analyze` 无问题，`flutter test` 40 项全部通过；真实 `QFlutter.exe` 验证窗口打开、点击群聊 / 文件会话渲染、分组筛选、输入草稿实时回显与发送气泡。
+
+A pure-Flutter recreation of the Feishu desktop messenger (no image assets, no third-party packages), opened from the main window's "飞书聊天列表 / Feishu Chat" button in a 1200x800 window. It reproduces the light-theme palette (`#3370FF` brand blue, `#E1EAFF` selected row, `#F54A45` danger red, `#1F2329 / #8F959E` text, `#E5E6EB` borders, `#D6E4FF` own bubbles) with `Microsoft YaHei` as the preferred font.
+
+- **App nav rail**: avatar with presence dot, 消息 / 视频会议 / 日历 / 云文档 / 多维表格 / 工作台 / 通讯录 / 更多, help and settings at the bottom; the active item is blue-highlighted, 消息 carries the total unread count (`99+` cap), hover feedback and tooltips; other entries show a placeholder page.
+- **Message-group rail**: icon + label + red count (unread conversations, @-mentions); clicking filters the conversation list; the header button collapses / expands the rail.
+- **Conversation list**: search box (`Ctrl+K` to focus, clear button, live filtering over name / preview / draft, empty state), pinned section, 40px rounded-square avatars (gradient initial for people, 2×2 grid for groups), name + 机器人 / 服务台 / 外部 tag + time, preview with red `[草稿]` / `[有人@我]` highlights, mute icon with red dot or numeric unread badge (`99+` cap), selected-row tint, hover state and scrollbar.
+- **Chat pane**: title + member count + tag with search / call / more actions; message bubbles (time separators, sender name and avatar, light-blue own bubbles, read receipts, reactions, file cards); composer (toolbar, draft restored from and mirrored into the list preview, sending appends a bubble and updates the preview / time to "我: …" / "刚刚", disabled / hover states on the send button).
+- **Tests**: 7 widget tests in `flutter_app/test/feishu_chat_list_page_test.dart` cover layout and badges, selecting a chat clears unread, search / `Ctrl+K` / empty state, group filters, draft sync and sending, collapsing the group rail and nav switching; `flutter analyze` is clean and all 40 `flutter test` cases pass; the real `QFlutter.exe` was used to verify opening the window, rendering group and file chats, group filtering, live draft preview and sending.
+
 ## 项目结构 / Project layout
 
 ```
@@ -476,6 +508,7 @@ QFlutter/
 ├── flutter_app/               # Flutter 示例工程 (demo Flutter app)
 │   ├── lib/texture_test_page.dart # 外部纹理测试页：Texture 控件 + 遥测/控制 (external texture test page)
 │   ├── lib/webview_texture_page.dart # WebView2 纹理测试页：网页内容 + 输入转发 + 遥测 (WebView2 texture test page)
+│   ├── lib/feishu_chat_list_page.dart # 飞书风格聊天列表：导航栏 + 分组 + 会话列表 + 聊天面板 (Feishu-style chat list)
 │   ├── lib/games/brick_breaker/  # Flame 打砖块小游戏，改编自 MIT 开源 brick_breaker (Brick Breaker mini game adapted from MIT brick_breaker)
 │   └── test/brick_breaker_test.dart # 游戏规则与 GameWidget 测试 (game rules + GameWidget tests)
 ├── plugins/qflutter_window/   # 窗口大小控制插件 (window size plugin)
@@ -488,9 +521,10 @@ QFlutter/
 ├── docs/
 │   ├── gifs/                       # 功能演示动图 (feature demo GIFs)
 │   │   ├── 01_launch_interaction.gif   # 启动与主窗口交互 (launch & interaction)
-│   │   ├── 02_window_controls.gif      # 窗口缩放/居中/最大化 (window controls)
+│   │   ├── 02_window_controls.gif      # 窗口尺寸切换与视图铺满 (window controls)
 │   │   ├── 03_multi_window.gif         # 单引擎多窗口 (multi-window)
-│   │   └── 04_logs_lifecycle.gif       # 运行日志与生命周期 (runtime log)
+│   │   ├── 04_logs_lifecycle.gif       # 运行日志与生命周期 (runtime log)
+│   │   └── 05_webview_texture.gif      # WebView2 离屏纹理交互 (WebView2 offscreen texture)
 │   └── images/                     # 功能截图 (feature screenshots)
 │       ├── 01_main_window.png          # 主窗口与功能入口 (main window)
 │       ├── 02_texture_test.png         # 外部纹理测试 (external texture test)
@@ -498,7 +532,8 @@ QFlutter/
 │       ├── 04_brick_breaker.png        # 砖块破坏者小游戏 (Brick Breaker)
 │       ├── 05_input_ime.png            # 键盘 / IME 输入测试 (IME input test)
 │       ├── 06_codec_test.png           # 编解码测试 (codec test)
-│       └── 07_system_test.png          # 生命周期与系统设置 (lifecycle & settings)
+│       ├── 07_system_test.png          # 生命周期与系统设置 (lifecycle & settings)
+│       └── 08_feishu_chat.png          # 飞书风格聊天列表 (Feishu-style chat list)
 └── CMakeLists.txt
 ```
 
@@ -653,6 +688,7 @@ QFlutter/
 - Flutter + Flame 小游戏（打砖块）：`flutter_app/lib/games/brick_breaker/` 改编自 MIT 开源项目 [`ufrshubham/brick_breaker`](https://github.com/ufrshubham/brick_breaker)（许可证与署名见该目录 `LICENSE.md`），使用 Flame 1.38 + flame_forge2d 碰撞物理；支持发球准备、9×6 彩色砖块（分值按行递减）、3 条生命、过关 / 失败判定、击碎砖块后球速递增、挡板反弹角度控制、暂停与重开；鼠标悬停 / 拖拽移动挡板，`A`/`D` 或 `←`/`→` 键盘操作，`空格` 发球，`P` 暂停，`R` 重开；界面包含得分 / 剩余砖块 / 生命 HUD 与发球提示、暂停、胜利、失败卡片；主界面「砖块破坏者小游戏 / Brick Breaker」按钮打开 560×720 独立窗口；`flutter_app/test/brick_breaker_test.dart` 含 7 项规则单测与 6 项 GameWidget 集成测试（含真实物理碰撞破砖）
 - 外部纹理（Flutter `Texture` 控件）：`TextureManager` 实现外部纹理完整管线 —— `createTexture` / `updateTexture` / `destroyTexture`（GUI 线程，RGBA8888 校验与紧致打包），`FlutterEngineRegisterExternalTexture` / `MarkExternalTextureFrameAvailable`，引擎光栅线程 `gl_external_texture_frame_callback` 内按需创建/更新 GL 纹理并恢复 GL 状态，`present_view` 正常合成 `Texture` 图层；`destroy` 与退出时在共享上下文释放 GL 纹理。`TexturePlugin`（`qflutter/texture`）用 `QTimer` + `QPainter`（`TextureDemoRenderer`）原生绘制动画帧演示，`flutter_app/lib/texture_test_page.dart`（主界面「纹理测试 / Texture Test」按钮打开 800×700 窗口）显示 `Texture(textureId: id)` 并支持暂停/继续、重新创建、分辨率（192/256/320）与帧率（15/30/60）切换，以及原生帧/已提交帧/GL 上传遥测；`tests/texture_tests.cpp`（目标 `qflutter_texture_tests`，70 checks）覆盖尺寸校验、紧致/带行跨度打包、拒绝非法输入、演示帧格式/不透明/确定性/动画变化；`flutter_app/test/texture_test_page_test.dart` 4 项 widget 测试覆盖创建与遥测轮询、暂停/继续、重建与销毁、失败重试
 - WebView2 外部纹理（`qflutter/webtexture`）：`WebViewTexture` + `WebTexturePlugin` 把离屏 WebView2（CompositionController + DirectComposition Visual，无可见窗口）经 `Windows.Graphics.Capture` 在 GPU 上捕获，D3D11 staging 回读为 RGBA8888 后通过 `TextureManager::submitRgbaFrame` 零额外拷贝交给引擎光栅线程上传 OpenGL；支持任意尺寸（64..2560）、加载 URL / HTML、鼠标移动/按键/滚轮转发（`SendMouseInput`，纹理像素坐标）、每 400ms 遥测（就绪状态、错误、WebView2 版本、沙箱回退、像素格式、捕获帧/已提交帧/GL 上传、回读耗时、捕获帧率）；受限环境自动 `--no-sandbox` 回退（独立用户数据目录并沿用到后续纹理）；`flutter_app/lib/webview_texture_page.dart`（主界面「WebView 纹理 / WebView Texture」按钮打开 1120×780 窗口，首页默认加载 `https://cn.bing.com/`，演示页按钮可切回内置动画 canvas + Click me 计数 + 滚动列表），`flutter_app/test/webview_texture_page_test.dart` 5 项 widget 测试覆盖创建/遥测/销毁、指针/滚轮/离开事件坐标换算、loadUrl/loadHtml、尺寸重建与失败重试；真实 `QFlutter.exe` E2E 验证首帧显示、点击页面按钮计数 0→1、重建/切 640×360、关闭窗口与主窗口退出（退出码 0）
+- 飞书风格聊天列表页面：`flutter_app/lib/feishu_chat_list_page.dart`（主界面「飞书聊天列表 / Feishu Chat」按钮打开 1200×800 窗口）用纯 Flutter 组件复刻飞书桌面端即时消息三栏 + 聊天面板界面：导航栏、可折叠消息分组栏（实时未读 / @我 计数）、会话列表（置顶、搜索 `Ctrl+K`、未读徽标、免打扰红点、`[草稿]` / `[有人@我]` 高亮、群聊九宫格头像、标签）、聊天面板（气泡、已读、回应、文件卡片、草稿同步与发送）；`flutter_app/test/feishu_chat_list_page_test.dart` 7 项 widget 测试覆盖布局 / 徽标、选中清除未读、搜索与空状态、分组过滤、草稿与发送、分组折叠、导航切换；`flutter analyze` 无问题、`flutter test` 40 项全过，真实 `QFlutter.exe` 验证打开、群聊 / 文件会话渲染、分组筛选、草稿回显与发送
 - 日志模块 `include/log/log.h`：提供 `logD` / `logI` / `logW` / `logE` 函数（分别对应 `qDebug` / `qInfo` / `qWarning` / `qCritical`），统一输出 `[QFlutter][scope] ...`（scope：`app` / `engine` / `view` / `window` / `render` / `platform` / `input`），记录引擎生命周期、视图添加/移除、窗口事件与平台通道调用
 - 平台通道示例插件 `qflutter_window`：`getSize` / `setSize` / `setMinSize` / `center`（可指定 `viewId`）、`openWindow` / `closeWindow`
 

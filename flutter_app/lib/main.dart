@@ -3,6 +3,7 @@ import 'package:qflutter_window/qflutter_window.dart';
 
 import 'codec_test_page.dart';
 import 'cursor_test_page.dart';
+import 'feishu_chat_list_page.dart';
 import 'games/brick_breaker/brick_breaker_page.dart';
 import 'input_test_page.dart';
 import 'system_test_page.dart';
@@ -37,6 +38,10 @@ final ValueNotifier<Set<int>> textureTestViews =
 /// Views that render the WebView2 external-texture test page instead of the
 /// demo.
 final ValueNotifier<Set<int>> webViewTextureViews =
+    ValueNotifier<Set<int>>(<int>{});
+
+/// Views that render the Feishu-style chat list page instead of the demo.
+final ValueNotifier<Set<int>> feishuChatViews =
     ValueNotifier<Set<int>>(<int>{});
 
 /// Build with `--dart-define=QFLUTTER_CURSOR_TEST=true` to show the cursor test
@@ -96,6 +101,7 @@ class _MultiViewAppState extends State<MultiViewApp>
         gameViews,
         textureTestViews,
         webViewTextureViews,
+        feishuChatViews,
       ]),
       builder: (context, _) {
         return ViewCollection(
@@ -121,6 +127,9 @@ class _MultiViewAppState extends State<MultiViewApp>
     }
     if (webViewTextureViews.value.contains(viewId)) {
       return WebViewTexturePage(viewId: viewId);
+    }
+    if (feishuChatViews.value.contains(viewId)) {
+      return FeishuChatPage(viewId: viewId);
     }
     if (kCursorTestMain || cursorTestViews.value.contains(viewId)) {
       return CursorTestPage(viewId: viewId);
@@ -342,6 +351,19 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
+  Future<void> _openFeishuChatWindow() async {
+    try {
+      final viewId = await QFlutterWindow.openWindow(
+        width: 1200,
+        height: 800,
+        title: 'QFlutter Feishu Chat',
+      );
+      feishuChatViews.value = <int>{...feishuChatViews.value, viewId};
+    } on QFlutterWindowException catch (error) {
+      _showError(error);
+    }
+  }
+
   Future<void> _closeWindow() async {
     try {
       await QFlutterWindow.closeWindow(_viewId);
@@ -419,6 +441,11 @@ class _MyHomePageState extends State<MyHomePage> {
               onPressed: _openWebViewTextureWindow,
               icon: const Icon(Icons.web_rounded),
               label: const Text('WebView 纹理 / WebView Texture'),
+            ),
+            FilledButton.icon(
+              onPressed: _openFeishuChatWindow,
+              icon: const Icon(Icons.forum_outlined),
+              label: const Text('飞书聊天列表 / Feishu Chat'),
             ),
             FilledButton.icon(
               onPressed: _openWindow,
