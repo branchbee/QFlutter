@@ -74,8 +74,10 @@ private:
     void applyConfig(const QJsonObject& config);
 
     // --- Qt input events ---------------------------------------------------
-    void onKeyPressed(QKeyEvent* event);
-    void onKeyReleased(QKeyEvent* event);
+    void attachKeyWindow(QtWindow* window);
+    void detachKeyWindow(QtWindow* window);
+    void onKeyPressed(QtWindow* window, QKeyEvent* event);
+    void onKeyReleased(QtWindow* window, QKeyEvent* event);
     void onImeEvent(QInputMethodEvent* event);
     bool handleShortcut(QKeyEvent* event);
     bool handleTextKey(QKeyEvent* event);
@@ -119,8 +121,16 @@ private:
     QString m_inputTypeName;
     EditingState m_editing;
 
+    struct KeyWindowBinding {
+        QPointer<QtWindow> window;
+        quintptr key = 0;
+        QList<QMetaObject::Connection> connections;
+    };
+
     QPointer<QtWindow> m_window;
     QList<QMetaObject::Connection> m_windowConnections;
+    QList<KeyWindowBinding> m_keyWindows;
+    QMetaObject::Connection m_windowCreatedConnection;
     QSet<int> m_consumedKeys;
 
     // Caret/marked rect (logical pixels, local to the editable widget) and the

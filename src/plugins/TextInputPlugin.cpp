@@ -283,6 +283,15 @@ bool TextInputPlugin::initialize(const PluginContext& context) {
     m_engine = context.engine;
     m_views = context.views;
     m_windows = context.windows;
+    // Forward keyboard events for every host window, not only the one with an
+    // active text input client: games, shortcuts and focus traversal need
+    // keyboard input on plain widgets too.
+    if (m_windows) {
+        m_windowCreatedConnection = QObject::connect(
+            m_windows, &QtWindowManager::windowCreated, this,
+            [this](QtWindow* window) { attachKeyWindow(window); });
+        for (QtWindow* window : m_windows->windows()) attachKeyWindow(window);
+    }
     return true;
 }
 
@@ -295,6 +304,14 @@ void TextInputPlugin::shutdown() {
         }
     }
     unbindWindow();
+    QObject::disconnect(m_windowCreatedConnection);
+    m_windowCreatedConnection = QMetaObject::Connection();
+    for (const KeyWindowBinding& binding : m_keyWindows) {
+        for (const QMetaObject::Connection& connection : binding.connections) {
+            QObject::disconnect(connection);
+        }
+    }
+    m_keyWindows.clear();
     m_engine = nullptr;
     m_views = nullptr;
     m_windows = nullptr;
@@ -508,14 +525,46 @@ void TextInputPlugin::handleEditableSizeAndTransform(const QJsonValue& args) {
 
 // --- Qt input events --------------------------------------------------------
 
+void TextInputPlugin::attachKeyWindow(QtWindow* window) {
+    if (!window) return;
+    const quintptr key = reinterpret_cast<quintptr>(window);
+    for (const KeyWindowBinding& binding : m_keyWindows) {
+        if (!binding.window.isNull() && binding.key == key) return;
+    }
+    KeyWindowBinding binding;
+    binding.window = window;
+    binding.key = key;
+    binding.connections
+        << QObject::connect(window, &QtWindow::keyPressed, this,
+                            [this, window](QKeyEvent* event) {
+                                onKeyPressed(window, event);
+                            })
+        << QObject::connect(window, &QtWindow::keyReleased, this,
+                            [this, window](QKeyEvent* event) {
+                                onKeyReleased(window, event);
+                            });
+    m_keyWindows.append(binding);
+}
+
+void TextInputPlugin::detachKeyWindow(QtWindow* window) {
+    const quintptr key = reinterpret_cast<quintptr>(window);
+    for (int i = m_keyWindows.size() - 1; i >= 0; --i) {
+        const KeyWindowBinding& binding = m_keyWindows.at(i);
+        if (binding.window.isNull() || binding.key == key) {
+            for (const QMetaObject::Connection& connection : binding.connections) {
+                QObject::disconnect(connection);
+            }
+            m_keyWindows.removeAt(i);
+        }
+    }
+}
+
 void TextInputPlugin::bindWindow(QtWindow* window) {
     unbindWindow();
     if (!window) return;
     m_window = window;
-    m_windowConnections << QObject::connect(window, &QtWindow::keyPressed, this,
-                                            [this](QKeyEvent* event) { onKeyPressed(event); });
-    m_windowConnections << QObject::connect(window, &QtWindow::keyReleased, this,
-                                            [this](QKeyEvent* event) { onKeyReleased(event); });
+    // Key events are already routed by attachKeyWindow() for every window;
+    // only the IME events are tied to the window that owns the active client.
     m_windowConnections << QObject::connect(window, &QtWindow::imeEvent, this,
                                             [this](QInputMethodEvent* event) { onImeEvent(event); });
     logD(kInput) << "bound to window for view" << m_viewId;
@@ -532,18 +581,20 @@ void TextInputPlugin::unbindWindow() {
     }
 }
 
-void TextInputPlugin::onKeyPressed(QKeyEvent* event) {
+void TextInputPlugin::onKeyPressed(QtWindow* window, QKeyEvent* event) {
     if (!event || !m_engine) return;
-    if (m_active) {
+    if (m_active && window && window == m_window) {
         if (handleShortcut(event)) return;
         if (handleTextKey(event)) return;
     }
     forwardKeyEvent(event, /*press=*/true);
 }
 
-void TextInputPlugin::onKeyReleased(QKeyEvent* event) {
+void TextInputPlugin::onKeyReleased(QtWindow* window, QKeyEvent* event) {
     if (!event || !m_engine) return;
-    if (m_consumedKeys.remove(event->key())) return;
+    if (m_active && window && window == m_window && m_consumedKeys.remove(event->key())) {
+        return;
+    }
     forwardKeyEvent(event, /*press=*/false);
 }
 
