@@ -2,6 +2,7 @@
 #include "FlutterEngineManager.h"
 #include "FlutterViewManager.h"
 #include "QtWindow.h"
+#include "TextureManager.h"
 #include "log/log.h"
 
 #include <QOffscreenSurface>
@@ -130,7 +131,24 @@ FlutterRendererConfig FlutterRenderer::rendererConfig() const {
     config.open_gl.fbo_callback = &FlutterRenderer::fboCallback;
     config.open_gl.make_resource_current = &FlutterRenderer::makeResourceCurrentCallback;
     config.open_gl.gl_proc_resolver = &FlutterRenderer::resolveGLCallback;
+    config.open_gl.gl_external_texture_frame_callback = &TextureManager::frameCallback;
     return config;
+}
+
+bool FlutterRenderer::makeRenderContextCurrent() {
+    return makeCurrent();
+}
+
+void FlutterRenderer::deleteTexture(unsigned int texture) {
+    if (!texture || !m_shareContext || !m_guiSurface) return;
+    std::lock_guard<std::mutex> lock(m_presentMutex);
+    if (!m_shareContext || !m_guiSurface) return;
+    if (!m_shareContext->makeCurrent(m_guiSurface)) return;
+    if (QOpenGLExtraFunctions* gl = m_shareContext->extraFunctions()) {
+        GLuint name = texture;
+        gl->glDeleteTextures(1, &name);
+    }
+    m_shareContext->doneCurrent();
 }
 
 QOffscreenSurface* FlutterRenderer::createOffscreenSurface(const QSurfaceFormat& format) const {

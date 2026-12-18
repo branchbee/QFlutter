@@ -11,6 +11,7 @@ class FlutterRenderer;
 class FlutterVsyncScheduler;
 class QFlutterTaskRunner;
 class FlutterPlatformChannel;
+class TextureManager;
 
 /// Baton passed as user_data to FlutterEngineInitialize(); the embedder hands
 /// it back to engine callbacks, letting the static trampolines route to the
@@ -20,6 +21,7 @@ struct FlutterEngineBaton {
     FlutterVsyncScheduler* vsync = nullptr;
     QFlutterTaskRunner* taskRunner = nullptr;
     FlutterPlatformChannel* platformChannel = nullptr;
+    TextureManager* textures = nullptr;
 };
 
 /// Engine lifecycle and resource owner: creates, runs and stops the
@@ -63,6 +65,11 @@ public:
     /// called on the platform thread.
     bool sendVsync(intptr_t baton, uint64_t frameStartNanos,
                    uint64_t frameTargetNanos) const;
+    /// External texture registry ("Texture" widget): register/unregister a
+    /// texture id and announce that a new frame is ready to be acquired.
+    bool registerExternalTexture(int64_t textureId) const;
+    bool unregisterExternalTexture(int64_t textureId) const;
+    bool markExternalTextureFrameAvailable(int64_t textureId) const;
 
 private:
     void releaseAotData();

@@ -8,6 +8,7 @@
 class FlutterEngineManager;
 class FlutterViewManager;
 class QtWindowManager;
+class TextureManager;
 
 /// Core services exposed by the host to the plugins it loads. Pointers are
 /// owned by QFlutterApplication and stay valid for the plugin's lifetime.
@@ -15,6 +16,7 @@ struct PluginContext {
     FlutterEngineManager* engine = nullptr;
     FlutterViewManager* views = nullptr;
     QtWindowManager* windows = nullptr;
+    TextureManager* textures = nullptr;
 };
 
 /// Base class of a host-side platform plugin: one MethodChannel handler per

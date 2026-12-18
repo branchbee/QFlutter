@@ -160,3 +160,39 @@ bool FlutterEngineManager::sendVsync(intptr_t baton, uint64_t frameStartNanos,
     return FlutterEngineOnVsync(eng, baton, frameStartNanos, frameTargetNanos) ==
            kSuccess;
 }
+
+bool FlutterEngineManager::registerExternalTexture(int64_t textureId) const {
+    FlutterEngine eng = engine();
+    if (!eng) return false;
+    const auto result = FlutterEngineRegisterExternalTexture(eng, textureId);
+    if (result != kSuccess) {
+        logW(kEngine) << "FlutterEngineRegisterExternalTexture failed:"
+                      << static_cast<int>(result) << "texture" << textureId;
+        return false;
+    }
+    return true;
+}
+
+bool FlutterEngineManager::unregisterExternalTexture(int64_t textureId) const {
+    FlutterEngine eng = engine();
+    if (!eng) return false;
+    const auto result = FlutterEngineUnregisterExternalTexture(eng, textureId);
+    if (result != kSuccess) {
+        logW(kEngine) << "FlutterEngineUnregisterExternalTexture failed:"
+                      << static_cast<int>(result) << "texture" << textureId;
+        return false;
+    }
+    return true;
+}
+
+bool FlutterEngineManager::markExternalTextureFrameAvailable(int64_t textureId) const {
+    FlutterEngine eng = engine();
+    if (!eng) return false;
+    const auto result = FlutterEngineMarkExternalTextureFrameAvailable(eng, textureId);
+    if (result != kSuccess) {
+        logW(kEngine) << "FlutterEngineMarkExternalTextureFrameAvailable failed:"
+                      << static_cast<int>(result) << "texture" << textureId;
+        return false;
+    }
+    return true;
+}

@@ -49,6 +49,16 @@ public:
     FlutterRendererConfig rendererConfig() const;
     FlutterCompositor* compositor() { return &m_compositor; }
 
+    /// Makes the calling engine thread's render context current (raster /
+    /// resource threads). Used by TextureManager if the external texture
+    /// frame callback runs before the engine binds its context.
+    bool makeRenderContextCurrent();
+
+    /// Deletes a GL texture name (for example a released external texture)
+    /// using the GUI-thread shared context. No-op when |texture| is 0 or the
+    /// shared context has been shut down.
+    void deleteTexture(unsigned int texture);
+
     // --- OpenGL renderer callbacks (user_data is FlutterEngineBaton*) --------
     static bool makeCurrentCallback(void* userData);
     static bool clearCurrentCallback(void* userData);

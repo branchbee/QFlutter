@@ -26,8 +26,8 @@ public:
     void setContext(const PluginContext& context);
 
     /// Loads the plugins built into QFlutter (window, IME, mouse cursor,
-    /// lifecycle, settings and codec test channels). Returns the number of
-    /// plugins loaded successfully.
+    /// lifecycle, settings, texture and codec test channels). Returns the
+    /// number of plugins loaded successfully.
     int loadBuiltins();
 
     /// Adds a plugin instance and initializes it. Takes ownership on success,

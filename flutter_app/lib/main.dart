@@ -6,6 +6,7 @@ import 'cursor_test_page.dart';
 import 'games/brick_breaker/brick_breaker_page.dart';
 import 'input_test_page.dart';
 import 'system_test_page.dart';
+import 'texture_test_page.dart';
 
 /// Views that render the keyboard / IME input test page instead of the demo.
 final ValueNotifier<Set<int>> inputTestViews =
@@ -26,6 +27,11 @@ final ValueNotifier<Set<int>> systemTestViews =
 
 /// Views that render the Brick Breaker mini game instead of the demo.
 final ValueNotifier<Set<int>> gameViews = ValueNotifier<Set<int>>(<int>{});
+
+/// Views that render the external-texture (Texture widget) test page instead
+/// of the demo.
+final ValueNotifier<Set<int>> textureTestViews =
+    ValueNotifier<Set<int>>(<int>{});
 
 /// Build with `--dart-define=QFLUTTER_CURSOR_TEST=true` to show the cursor test
 /// page in every view (handy for verifying the plugin without navigating the
@@ -82,6 +88,7 @@ class _MultiViewAppState extends State<MultiViewApp>
         codecTestViews,
         systemTestViews,
         gameViews,
+        textureTestViews,
       ]),
       builder: (context, _) {
         return ViewCollection(
@@ -101,6 +108,9 @@ class _MultiViewAppState extends State<MultiViewApp>
   Widget _pageForView(int viewId) {
     if (gameViews.value.contains(viewId)) {
       return BrickBreakerPage(viewId: viewId);
+    }
+    if (textureTestViews.value.contains(viewId)) {
+      return TextureTestPage(viewId: viewId);
     }
     if (kCursorTestMain || cursorTestViews.value.contains(viewId)) {
       return CursorTestPage(viewId: viewId);
@@ -296,6 +306,19 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
+  Future<void> _openTextureTestWindow() async {
+    try {
+      final viewId = await QFlutterWindow.openWindow(
+        width: 800,
+        height: 700,
+        title: 'QFlutter Texture Test',
+      );
+      textureTestViews.value = <int>{...textureTestViews.value, viewId};
+    } on QFlutterWindowException catch (error) {
+      _showError(error);
+    }
+  }
+
   Future<void> _closeWindow() async {
     try {
       await QFlutterWindow.closeWindow(_viewId);
@@ -363,6 +386,11 @@ class _MyHomePageState extends State<MyHomePage> {
               onPressed: _openBrickBreakerWindow,
               icon: const Icon(Icons.sports_esports_rounded),
               label: const Text('砖块破坏者小游戏 / Brick Breaker'),
+            ),
+            FilledButton.icon(
+              onPressed: _openTextureTestWindow,
+              icon: const Icon(Icons.texture),
+              label: const Text('纹理测试 / Texture Test'),
             ),
             FilledButton.icon(
               onPressed: _openWindow,

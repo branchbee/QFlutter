@@ -123,6 +123,8 @@ add_executable(qflutter
   src/FlutterTaskRunner.cpp
   src/FlutterVsyncScheduler.cpp
   src/FlutterPlatformChannel.cpp
+  src/TextureFrame.cpp
+  src/TextureManager.cpp
   src/plugins/AppLifecycle.cpp
   src/plugins/CodecTestPlugin.cpp
   src/plugins/FlutterJSONMethodCodec.cpp
@@ -136,6 +138,8 @@ add_executable(qflutter
   src/plugins/SystemSettings.cpp
   src/plugins/PluginLoader.cpp
   src/plugins/TextInputPlugin.cpp
+  src/plugins/TextureDemoRenderer.cpp
+  src/plugins/TexturePlugin.cpp
   src/plugins/WindowPlugin.cpp
   src/QtWindow.cpp
   src/log/log.cpp
@@ -147,6 +151,8 @@ add_executable(qflutter
   include/FlutterTaskRunner.h
   include/FlutterVsyncScheduler.h
   include/FlutterPlatformChannel.h
+  include/TextureFrame.h
+  include/TextureManager.h
   include/QtWindow.h
   include/plugins/AppLifecycle.h
   include/plugins/CodecTestPlugin.h
@@ -161,6 +167,8 @@ add_executable(qflutter
   include/plugins/SystemSettings.h
   include/plugins/PluginLoader.h
   include/plugins/TextInputPlugin.h
+  include/plugins/TextureDemoRenderer.h
+  include/plugins/TexturePlugin.h
   include/plugins/WindowPlugin.h
   include/log/log.h
 )
@@ -349,6 +357,20 @@ if(BUILD_TESTING)
   )
   target_link_libraries(qflutter_plugin_tests PRIVATE Qt6::Core)
   add_test(NAME plugin_tests COMMAND qflutter_plugin_tests)
+
+  add_executable(qflutter_texture_tests
+    tests/texture_tests.cpp
+    src/TextureFrame.cpp
+    src/plugins/TextureDemoRenderer.cpp
+  )
+  target_include_directories(qflutter_texture_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  )
+  target_link_libraries(qflutter_texture_tests PRIVATE Qt6::Core Qt6::Gui)
+  add_test(NAME texture_tests COMMAND qflutter_texture_tests)
+  set_tests_properties(texture_tests PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+  )
 endif()
 
 # Optional convenience target: `cmake --build <build-dir> --target deploy`

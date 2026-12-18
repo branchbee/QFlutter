@@ -101,10 +101,12 @@ QFlutterApplication::QFlutterApplication(QGuiApplication& qtApp, QObject* parent
 
     // Load host plugins (each serves one MethodChannel) before the engine can
     // dispatch Dart calls to them.
+    m_textures.setHost(&m_engineManager, &m_renderer);
     PluginContext pluginContext;
     pluginContext.engine = &m_engineManager;
     pluginContext.views = &m_viewManager;
     pluginContext.windows = &m_windowManager;
+    pluginContext.textures = &m_textures;
     m_pluginLoader.setContext(pluginContext);
     m_pluginLoader.loadBuiltins();
 
@@ -115,6 +117,7 @@ QFlutterApplication::QFlutterApplication(QGuiApplication& qtApp, QObject* parent
     m_baton.vsync = &m_vsync;
     m_baton.taskRunner = &m_taskRunner;
     m_baton.platformChannel = &m_platformChannel;
+    m_baton.textures = &m_textures;
 }
 
 QFlutterApplication::~QFlutterApplication() {
@@ -352,6 +355,9 @@ void QFlutterApplication::stopModules() {
     m_vsync.shutdown();
     m_taskRunner.clearPendingTasks();
     m_pluginLoader.notifyEngineStopping();
+    // Unregister external textures and release their GL names while both the
+    // engine and the renderer's shared context are still alive.
+    m_textures.shutdown();
     m_engineManager.stop();
     m_viewManager.clearAll();
     m_renderer.shutdown();

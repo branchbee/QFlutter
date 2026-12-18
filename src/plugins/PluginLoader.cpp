@@ -6,6 +6,7 @@
 #include "plugins/MouseCursorPlugin.h"
 #include "plugins/SettingsPlugin.h"
 #include "plugins/TextInputPlugin.h"
+#include "plugins/TexturePlugin.h"
 #include "plugins/WindowPlugin.h"
 
 #include <utility>
@@ -29,6 +30,7 @@ int PluginLoader::loadBuiltins() {
     if (load(std::make_unique<MouseCursorPlugin>())) ++loaded;
     if (load(std::make_unique<LifecyclePlugin>())) ++loaded;
     if (load(std::make_unique<SettingsPlugin>())) ++loaded;
+    if (load(std::make_unique<TexturePlugin>())) ++loaded;
     if (load(std::make_unique<CodecTestPlugin>(QStringLiteral("qflutter/codec/standard"),
                                                CodecTestPlugin::Codec::Standard))) {
         ++loaded;

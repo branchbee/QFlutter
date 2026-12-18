@@ -10,6 +10,7 @@
 #include "FlutterVsyncScheduler.h"
 #include "FlutterViewManager.h"
 #include "QtWindowManager.h"
+#include "TextureManager.h"
 #include "plugins/PluginLoader.h"
 
 class QGuiApplication;
@@ -60,6 +61,7 @@ private:
     QtWindowManager m_windowManager;
     QFlutterTaskRunner m_taskRunner;
     FlutterRenderer m_renderer;
+    TextureManager m_textures;
     FlutterViewManager m_viewManager;
     PluginLoader m_pluginLoader;
     FlutterPlatformChannel m_platformChannel;
