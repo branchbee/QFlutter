@@ -8,6 +8,7 @@
 #include "plugins/SettingsPlugin.h"
 #include "plugins/TextInputPlugin.h"
 #include "plugins/TexturePlugin.h"
+#include "plugins/VideoPlugin.h"
 #include "plugins/WebTexturePlugin.h"
 #include "plugins/WindowPlugin.h"
 
@@ -35,6 +36,7 @@ int PluginLoader::loadBuiltins() {
     if (load(std::make_unique<TexturePlugin>())) ++loaded;
     if (load(std::make_unique<WebTexturePlugin>())) ++loaded;
     if (load(std::make_unique<AudioPlugin>())) ++loaded;
+    if (load(std::make_unique<VideoPlugin>())) ++loaded;
     if (load(std::make_unique<CodecTestPlugin>(QStringLiteral("qflutter/codec/standard"),
                                                CodecTestPlugin::Codec::Standard))) {
         ++loaded;

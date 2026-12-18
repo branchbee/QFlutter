@@ -151,6 +151,10 @@ add_executable(qflutter
   src/plugins/TextInputPlugin.cpp
   src/plugins/TextureDemoRenderer.cpp
   src/plugins/TexturePlugin.cpp
+  src/plugins/VideoFrameConverter.cpp
+  src/plugins/VideoPacing.cpp
+  src/plugins/VideoPlugin.cpp
+  src/plugins/VideoSession.cpp
   src/plugins/WebTexturePlugin.cpp
   src/plugins/WebViewTexture.cpp
   src/plugins/WindowPlugin.cpp
@@ -184,6 +188,10 @@ add_executable(qflutter
   include/plugins/TextInputPlugin.h
   include/plugins/TextureDemoRenderer.h
   include/plugins/TexturePlugin.h
+  include/plugins/VideoFrameConverter.h
+  include/plugins/VideoPacing.h
+  include/plugins/VideoPlugin.h
+  include/plugins/VideoSession.h
   include/plugins/WebTexturePlugin.h
   include/plugins/WebViewTexture.h
   include/WebView2WinRt.h
@@ -416,6 +424,20 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
   )
   add_test(NAME spectrum_tests COMMAND qflutter_spectrum_tests)
+
+  add_executable(qflutter_video_tests
+    tests/video_tests.cpp
+    src/plugins/VideoFrameConverter.cpp
+    src/plugins/VideoPacing.cpp
+  )
+  target_include_directories(qflutter_video_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  )
+  target_link_libraries(qflutter_video_tests PRIVATE Qt6::Core Qt6::Gui Qt6::Multimedia)
+  add_test(NAME video_tests COMMAND qflutter_video_tests)
+  set_tests_properties(video_tests PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+  )
 endif()
 
 # Optional convenience target: `cmake --build <build-dir> --target deploy`

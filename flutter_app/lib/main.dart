@@ -9,6 +9,7 @@ import 'games/brick_breaker/brick_breaker_page.dart';
 import 'input_test_page.dart';
 import 'system_test_page.dart';
 import 'texture_test_page.dart';
+import 'video_player_page.dart';
 import 'webview_texture_page.dart';
 
 /// Views that render the keyboard / IME input test page instead of the demo.
@@ -48,6 +49,9 @@ final ValueNotifier<Set<int>> feishuChatViews =
 /// Views that render the audio spectrum player instead of the demo.
 final ValueNotifier<Set<int>> audioSpectrumViews =
     ValueNotifier<Set<int>>(<int>{});
+
+/// Views that render the video player instead of the demo.
+final ValueNotifier<Set<int>> videoViews = ValueNotifier<Set<int>>(<int>{});
 
 /// Build with `--dart-define=QFLUTTER_CURSOR_TEST=true` to show the cursor test
 /// page in every view (handy for verifying the plugin without navigating the
@@ -108,6 +112,7 @@ class _MultiViewAppState extends State<MultiViewApp>
         webViewTextureViews,
         feishuChatViews,
         audioSpectrumViews,
+        videoViews,
       ]),
       builder: (context, _) {
         return ViewCollection(
@@ -139,6 +144,9 @@ class _MultiViewAppState extends State<MultiViewApp>
     }
     if (audioSpectrumViews.value.contains(viewId)) {
       return AudioSpectrumPage(viewId: viewId);
+    }
+    if (videoViews.value.contains(viewId)) {
+      return VideoPlayerPage(viewId: viewId);
     }
     if (kCursorTestMain || cursorTestViews.value.contains(viewId)) {
       return CursorTestPage(viewId: viewId);
@@ -386,6 +394,19 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
+  Future<void> _openVideoPlayerWindow() async {
+    try {
+      final viewId = await QFlutterWindow.openWindow(
+        width: 1200,
+        height: 800,
+        title: 'QFlutter Video Player',
+      );
+      videoViews.value = <int>{...videoViews.value, viewId};
+    } on QFlutterWindowException catch (error) {
+      _showError(error);
+    }
+  }
+
   Future<void> _closeWindow() async {
     try {
       await QFlutterWindow.closeWindow(_viewId);
@@ -473,6 +494,11 @@ class _MyHomePageState extends State<MyHomePage> {
               onPressed: _openAudioSpectrumWindow,
               icon: const Icon(Icons.graphic_eq_rounded),
               label: const Text('音频频谱 / Audio Spectrum'),
+            ),
+            FilledButton.icon(
+              onPressed: _openVideoPlayerWindow,
+              icon: const Icon(Icons.smart_display_rounded),
+              label: const Text('视频播放 / Video Player'),
             ),
             FilledButton.icon(
               onPressed: _openWindow,
