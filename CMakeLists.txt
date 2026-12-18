@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui OpenGL)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui OpenGL Multimedia)  # QAudioBufferOutput 需要 Qt 6.8+
 
 set(FLUTTER_EMBEDDER_ROOT
   "${CMAKE_CURRENT_SOURCE_DIR}/flutter_embedder_sdk"
@@ -126,6 +126,7 @@ add_executable(qflutter
   src/TextureFrame.cpp
   src/TextureManager.cpp
   src/plugins/AppLifecycle.cpp
+  src/plugins/AudioPlugin.cpp
   src/plugins/CodecTestPlugin.cpp
   src/plugins/FlutterJSONMethodCodec.cpp
   src/plugins/FlutterMethodCodec.cpp
@@ -134,6 +135,7 @@ add_executable(qflutter
   src/plugins/LifecyclePlugin.cpp
   src/plugins/MouseCursorPlugin.cpp
   src/plugins/SettingsPlugin.cpp
+  src/plugins/SpectrumAnalyzer.cpp
   src/plugins/StandardMessageCodec.cpp
   src/plugins/SystemSettings.cpp
   src/plugins/PluginLoader.cpp
@@ -157,6 +159,7 @@ add_executable(qflutter
   include/TextureManager.h
   include/QtWindow.h
   include/plugins/AppLifecycle.h
+  include/plugins/AudioPlugin.h
   include/plugins/CodecTestPlugin.h
   include/plugins/FlutterPlugin.h
   include/plugins/FlutterJSONMethodCodec.h
@@ -165,6 +168,7 @@ add_executable(qflutter
   include/plugins/LifecyclePlugin.h
   include/plugins/MouseCursorPlugin.h
   include/plugins/SettingsPlugin.h
+  include/plugins/SpectrumAnalyzer.h
   include/plugins/StandardMessageCodec.h
   include/plugins/SystemSettings.h
   include/plugins/PluginLoader.h
@@ -197,7 +201,7 @@ target_compile_definitions(qflutter PRIVATE
 )
 
 target_link_libraries(qflutter PRIVATE
-  Qt6::Core Qt6::Gui Qt6::OpenGL
+  Qt6::Core Qt6::Gui Qt6::OpenGL Qt6::Multimedia
   "${FLUTTER_ENGINE_LIBRARY}"
 )
 
@@ -205,7 +209,7 @@ if(WIN32)
   # d3d11/dxgi for the WebView2 GPU readback path; ole32 for COM/WinRT,
   # uuid for GUID constants, gdi32/user32 for the offscreen host window.
   target_link_libraries(qflutter PRIVATE
-    opengl32 d3d11 dxgi ole32 uuid user32 gdi32 advapi32
+    opengl32 d3d11 dxgi ole32 uuid user32 gdi32 advapi32 comdlg32
   )
 elseif(APPLE)
   find_library(OPENGL_FRAMEWORK OpenGL REQUIRED)
@@ -394,6 +398,15 @@ if(BUILD_TESTING)
   set_tests_properties(texture_tests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
   )
+
+  add_executable(qflutter_spectrum_tests
+    tests/spectrum_tests.cpp
+    src/plugins/SpectrumAnalyzer.cpp
+  )
+  target_include_directories(qflutter_spectrum_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  )
+  add_test(NAME spectrum_tests COMMAND qflutter_spectrum_tests)
 endif()
 
 # Optional convenience target: `cmake --build <build-dir> --target deploy`

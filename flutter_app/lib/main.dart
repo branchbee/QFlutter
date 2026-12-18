@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:qflutter_window/qflutter_window.dart';
 
+import 'audio_spectrum_page.dart';
 import 'codec_test_page.dart';
 import 'cursor_test_page.dart';
 import 'feishu_chat_list_page.dart';
@@ -42,6 +43,10 @@ final ValueNotifier<Set<int>> webViewTextureViews =
 
 /// Views that render the Feishu-style chat list page instead of the demo.
 final ValueNotifier<Set<int>> feishuChatViews =
+    ValueNotifier<Set<int>>(<int>{});
+
+/// Views that render the audio spectrum player instead of the demo.
+final ValueNotifier<Set<int>> audioSpectrumViews =
     ValueNotifier<Set<int>>(<int>{});
 
 /// Build with `--dart-define=QFLUTTER_CURSOR_TEST=true` to show the cursor test
@@ -102,6 +107,7 @@ class _MultiViewAppState extends State<MultiViewApp>
         textureTestViews,
         webViewTextureViews,
         feishuChatViews,
+        audioSpectrumViews,
       ]),
       builder: (context, _) {
         return ViewCollection(
@@ -130,6 +136,9 @@ class _MultiViewAppState extends State<MultiViewApp>
     }
     if (feishuChatViews.value.contains(viewId)) {
       return FeishuChatPage(viewId: viewId);
+    }
+    if (audioSpectrumViews.value.contains(viewId)) {
+      return AudioSpectrumPage(viewId: viewId);
     }
     if (kCursorTestMain || cursorTestViews.value.contains(viewId)) {
       return CursorTestPage(viewId: viewId);
@@ -364,6 +373,19 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
+  Future<void> _openAudioSpectrumWindow() async {
+    try {
+      final viewId = await QFlutterWindow.openWindow(
+        width: 1200,
+        height: 800,
+        title: 'QFlutter Audio Spectrum',
+      );
+      audioSpectrumViews.value = <int>{...audioSpectrumViews.value, viewId};
+    } on QFlutterWindowException catch (error) {
+      _showError(error);
+    }
+  }
+
   Future<void> _closeWindow() async {
     try {
       await QFlutterWindow.closeWindow(_viewId);
@@ -446,6 +468,11 @@ class _MyHomePageState extends State<MyHomePage> {
               onPressed: _openFeishuChatWindow,
               icon: const Icon(Icons.forum_outlined),
               label: const Text('飞书聊天列表 / Feishu Chat'),
+            ),
+            FilledButton.icon(
+              onPressed: _openAudioSpectrumWindow,
+              icon: const Icon(Icons.graphic_eq_rounded),
+              label: const Text('音频频谱 / Audio Spectrum'),
             ),
             FilledButton.icon(
               onPressed: _openWindow,

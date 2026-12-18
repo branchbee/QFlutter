@@ -41,6 +41,7 @@
 - **生命周期与系统设置**：`LifecyclePlugin` + `SettingsPlugin` 同步 `resumed` / `inactive` / `hidden`、系统深浅色、文字缩放与 24 小时制。
 - **Flutter + Flame 小游戏**：内置 Brick Breaker（砖块破坏者），包含挡板、多球、道具、暂停与关卡，验证 Flutter 渲染栈在嵌入器上的表现。
 - **飞书风格聊天列表**：纯 Flutter 组件复刻飞书桌面端即时消息界面 —— 应用导航栏、消息分组栏（消息 / 未读 / @我 / 单聊 / 群聊 / 话题 / 机器人 / 免打扰，实时计数、可折叠）、会话列表（置顶、群头像九宫格、免打扰红点、未读数、`[有人@我]` / `[草稿]` 高亮、机器人 / 服务台 / 外部标签）与聊天面板（消息气泡、已读回执、表情回应、文件卡片、输入框草稿同步与发送）。
+- **音频频谱播放器（Qt Multimedia）**：`AudioPlugin`（`qflutter/audio`）用 `QMediaPlayer` + `QAudioOutput` 播放，并通过 `QAudioBufferOutput` 在播放同时抓取解码后的 PCM；自研 `SpectrumAnalyzer`（2048 点 Hann 窗 radix-2 FFT → 64 个对数频段 30 Hz~16 kHz）每 33 ms 推送频谱、电平与低音能量；Flutter 端 `AudioSpectrumPage` 以 60 Hz `Ticker` + `CustomPainter` 渲染频谱柱（含镜像反射、粒子与频率刻度）、旋转黑胶 / 合成波封面、发光滑块与 LRC 同步歌词（渐变高亮、自动滚动、上下渐隐），支持播放 / 暂停 / 定位 / 音量 / 单曲循环与打开本地音频文件。
 - **运行日志与窗口控制**：分模块彩色日志（`app` / `engine` / `view` / `window` / `platform` 等）、窗口缩放 / 居中 / 最大化、关闭窗口时干净退出。
 
 **English**
@@ -54,13 +55,14 @@
 - **Lifecycle & system settings**: `LifecyclePlugin` + `SettingsPlugin` report `resumed` / `inactive` / `hidden`, light / dark theme, text scale factor and 24-hour clock.
 - **Flutter + Flame mini game**: a built-in Brick Breaker (paddle, multi-ball, power-ups, pause, levels) exercising the Flutter rendering stack on the embedder.
 - **Feishu-style chat list**: a pure-Flutter recreation of the Feishu desktop messenger — app nav rail, message-group rail (消息 / 未读 / @我 / 单聊 / 群聊 / 话题 / 机器人 / 免打扰 with live counts and a collapse toggle), conversation list (pinned section, 2×2 group avatars, muted red dots, unread badges, highlighted `[有人@我]` / `[草稿]` previews, bot / service / external tags) and chat pane (bubbles, read receipts, reactions, file cards, draft-synced composer with send).
+- **Audio spectrum player (Qt Multimedia)**: `AudioPlugin` (`qflutter/audio`) plays audio with `QMediaPlayer` + `QAudioOutput` and taps decoded PCM in parallel through `QAudioBufferOutput`; the in-house `SpectrumAnalyzer` (2048-point Hann-windowed radix-2 FFT mapped onto 64 logarithmic bands from 30 Hz to 16 kHz) pushes bands, level and bass energy every 33 ms. On the Flutter side `AudioSpectrumPage` renders with a 60 Hz `Ticker` + `CustomPainter`: spectrum bars with mirrored reflections, particles and frequency ticks, a spinning vinyl / synthwave cover, glowing sliders and LRC-synced lyrics (gradient highlight, auto-scroll, top/bottom fade), plus play / pause / seek / volume / single-track loop and opening local audio files.
 - **Logging & window control**: per-module coloured logs, resize / center / maximize and a clean shutdown.
 
 ### 截图 / Screenshots
 
 以下截图均由真实 `QFlutter.exe` 运行时截取（1:1 逻辑像素）。All screenshots are captured from the real `QFlutter.exe` at 1:1 logical pixels.
 
-**主窗口与功能入口 / Main window** — 小游戏、纹理测试、WebView 纹理、飞书聊天列表、新窗口、IME、光标、编解码、生命周期 / 设置与窗口尺寸控制。
+**主窗口与功能入口 / Main window** — 小游戏、纹理测试、WebView 纹理、飞书聊天列表、音频频谱、新窗口、IME、光标、编解码、生命周期 / 设置与窗口尺寸控制。
 
 ![Main window](docs/images/01_main_window.png)
 
@@ -91,6 +93,10 @@
 **飞书风格聊天列表 / Feishu-style chat list** — 应用导航栏 + 消息分组栏 + 会话列表 + 聊天面板四栏布局，选中会话、未读 / @我 / 草稿高亮、免打扰红点、置顶分区与群聊详情。
 
 ![Feishu-style chat list](docs/images/08_feishu_chat.png)
+
+**音频频谱播放器 / Audio spectrum player** — Qt Multimedia 播放并抓取 PCM，`SpectrumAnalyzer` 输出 64 段对数频谱；Flutter 侧 60 Hz 实时渲染频谱柱 / 镜像反射 / 粒子、旋转黑胶封面与 LRC 歌词（当前行渐变高亮、逐行自动滚动、上下渐隐），右侧遥测实时显示 LEVEL / BASS / POS。
+
+![Audio spectrum player](docs/images/09_audio_spectrum.png)
 
 > 交互动图见下一节「功能演示 / Feature demos」。
 
@@ -424,7 +430,7 @@ The `qflutter/webtexture` channel (`StandardMethodCodec`):
 - **消息分组栏**：分组图标 + 名称 + 红色计数（未读会话数、@我 数），点击按分组过滤会话，左上角按钮可折叠 / 展开分组栏。
 - **会话列表**：搜索框（`Ctrl+K` 聚焦、清空按钮、实时按名称 / 预览 / 草稿过滤、空状态提示）；置顶分区；40px 圆角方形头像（个人首字渐变、群聊 2×2 宫格）；名称 + 机器人 / 服务台 / 外部标签 + 时间；预览支持 `[草稿]`、`[有人@我]` 红色高亮，长时间与长预览省略；免打扰图标 + 红点或数字未读徽标（`99+` 封顶）；选中行高亮、悬停行浅灰；滚动条。
 - **聊天面板**：标题 + 成员数 + 标签与搜索 / 语音（视频）/ 更多按钮；消息气泡（时间分隔、发送者名称与头像、自己的浅蓝气泡、已读回执、表情回应、文件卡片）；输入框（工具栏、草稿自动回填并同步到列表预览、发送后追加气泡并把列表预览 / 时间更新为「我: …」「刚刚」、按钮禁用 / 悬停态）。
-- **交互与测试**：`flutter_app/test/feishu_chat_list_page_test.dart` 7 项 widget 测试覆盖布局与徽标、选中清除未读、搜索与 `Ctrl+K` 及空状态、全部分组过滤、草稿同步与发送、分组栏折叠展开、导航切换；`flutter analyze` 无问题，`flutter test` 40 项全部通过；真实 `QFlutter.exe` 验证窗口打开、点击群聊 / 文件会话渲染、分组筛选、输入草稿实时回显与发送气泡。
+- **交互与测试**：`flutter_app/test/feishu_chat_list_page_test.dart` 7 项 widget 测试覆盖布局与徽标、选中清除未读、搜索与 `Ctrl+K` 及空状态、全部分组过滤、草稿同步与发送、分组栏折叠展开、导航切换；`flutter analyze` 无问题，`flutter test` 52 项全部通过；真实 `QFlutter.exe` 验证窗口打开、点击群聊 / 文件会话渲染、分组筛选、输入草稿实时回显与发送气泡。
 
 A pure-Flutter recreation of the Feishu desktop messenger (no image assets, no third-party packages), opened from the main window's "飞书聊天列表 / Feishu Chat" button in a 1200x800 window. It reproduces the light-theme palette (`#3370FF` brand blue, `#E1EAFF` selected row, `#F54A45` danger red, `#1F2329 / #8F959E` text, `#E5E6EB` borders, `#D6E4FF` own bubbles) with `Microsoft YaHei` as the preferred font.
 
@@ -432,7 +438,44 @@ A pure-Flutter recreation of the Feishu desktop messenger (no image assets, no t
 - **Message-group rail**: icon + label + red count (unread conversations, @-mentions); clicking filters the conversation list; the header button collapses / expands the rail.
 - **Conversation list**: search box (`Ctrl+K` to focus, clear button, live filtering over name / preview / draft, empty state), pinned section, 40px rounded-square avatars (gradient initial for people, 2×2 grid for groups), name + 机器人 / 服务台 / 外部 tag + time, preview with red `[草稿]` / `[有人@我]` highlights, mute icon with red dot or numeric unread badge (`99+` cap), selected-row tint, hover state and scrollbar.
 - **Chat pane**: title + member count + tag with search / call / more actions; message bubbles (time separators, sender name and avatar, light-blue own bubbles, read receipts, reactions, file cards); composer (toolbar, draft restored from and mirrored into the list preview, sending appends a bubble and updates the preview / time to "我: …" / "刚刚", disabled / hover states on the send button).
-- **Tests**: 7 widget tests in `flutter_app/test/feishu_chat_list_page_test.dart` cover layout and badges, selecting a chat clears unread, search / `Ctrl+K` / empty state, group filters, draft sync and sending, collapsing the group rail and nav switching; `flutter analyze` is clean and all 40 `flutter test` cases pass; the real `QFlutter.exe` was used to verify opening the window, rendering group and file chats, group filtering, live draft preview and sending.
+- **Tests**: 7 widget tests in `flutter_app/test/feishu_chat_list_page_test.dart` cover layout and badges, selecting a chat clears unread, search / `Ctrl+K` / empty state, group filters, draft sync and sending, collapsing the group rail and nav switching; `flutter analyze` is clean and all 52 `flutter test` cases pass; the real `QFlutter.exe` was used to verify opening the window, rendering group and file chats, group filtering, live draft preview and sending.
+
+## 音频频谱播放器 / Audio spectrum player
+
+音视频能力交给 Qt Multimedia，可视化与交互全部在 Flutter 侧完成。主界面「音频频谱 / Audio Spectrum」按钮打开 1200×800 独立窗口 `QFlutter Audio Spectrum`，启动后自动加载内置演示曲目 `assets/audio/neon_horizon.mp3`（原创 34 s / 120 BPM synthwave，内嵌 `title` / `artist` / `album` 元数据）与同名 `neon_horizon.lrc` 歌词（内置 LRC，`[ti]/[ar]/[al]/[total]` 元数据 + 中英文两行同时间戳歌词）。
+
+**宿主机侧（C++ / Qt）**
+
+- `AudioPlugin`（通道 `qflutter/audio`，`StandardMethodCodec`）：`QMediaPlayer` + `QAudioOutput` 播放，`pickFile` 用 Win32 `GetOpenFileNameW` 选择本地音频（`mp3;wav;flac;ogg;m4a;aac;opus`）。
+- PCM 抓取管线：`m_player->setAudioBufferOutput(new QAudioBufferOutput)` + `audioBufferReceived(const QAudioBuffer&)`（Qt 6.8+），播放的同时拿到已解码缓冲；按 `sampleFormat()` 分派 Float32 / Int16 / Int32 / UInt8，下混为单声道 float 后喂给分析器，并记录采样率、声道数、格式与缓冲 / 帧计数。Qt 6.12 的 ffmpeg 后端在此路径上输出单声道 float32，采样率随曲目自适应。
+- `SpectrumAnalyzer`（独立可测，不依赖 Qt）：2048 点 Hann 窗 radix-2 FFT（位反转表 + cos/sin 表 + 窗口表预计算），64 个对数频段覆盖 30 Hz~16 kHz（上界随采样率收缩到 Nyquist，如 16 kHz 采样率时只到 8 kHz），单边幅度归一化 `2/sumW` 后映射 dB（`kFloorDb = -58` → 1.0）并做高频 tilt；频段包络快攻 `0.60` / 慢衰 `0.86`，`level = rms × 2.2`（快攻 0.90）、`bass` 取最低 12 段均值（慢衰 0.86），避免逐帧闪烁。
+- 事件回推：`QTimer`（33 ms，`Qt::PreciseTimer`）每帧推送 `onSpectrum`（`bands: Float64List(64)`、`level`、`bass`、`positionMs`、`durationMs`、`state`、`audioBuffers`、`sampleRate`、`channels`、`sampleFormat`）；播放状态 / 元数据 / 错误变化时推送 `onState`（`state` ∈ `stopped/loading/ready/playing/paused/ended/error`、`title`、`artist`、`album`、`path`、`durationMs`、`positionMs`、`volume`、`loop`、`sampleRate`、`channels`、`sampleFormat`、`hasMedia`、`error`、`bands`、`level`、`bass` 等）。
+- 单曲循环：`setLoop` 映射为 `QMediaPlayer::setLoops(Infinite / 1)`，`EndOfMedia` 时兜底重播，并在 `setLoop` 后主动 `pushState()`，避免宿主状态覆盖 Dart 侧开关。
+
+| Method | Arguments | Result |
+|---|---|---|
+| `open` | `path`（本地音频文件） | `{ok, path, title}`；错误 `FILE_NOT_FOUND` / `OPEN_FAILED` |
+| `play` / `pause` / `stop` | — | `{ok: true}` |
+| `seek` | `positionMs` | `{ok, positionMs}`；非有限值返回 `INVALID_ARGS` |
+| `setVolume` | `volume`（0..1） | `{ok, volume}`；非有限值返回 `INVALID_ARGS` |
+| `setLoop` | `enabled` | `{ok, loop}` |
+| `getState` | — | 当前状态 map（字段同 `onState`） |
+| `pickFile` | — | `{path}`（取消时为空串） |
+| `release` | — | `{ok: true}`，停止定时器并清空媒体与遥测 |
+
+**Flutter 侧（`flutter_app/lib/audio_spectrum_page.dart`）**
+
+- 演示资源资产化：`pubspec.yaml` 声明 `assets: - assets/audio/`，运行时从 `AssetBundle` 读出写入临时目录 `qflutter_audio_demo/`，再把本地路径交给 `QMediaPlayer`（媒体库无法直接播放打包资源）；页面支持注入 `AssetBundle` 便于测试。
+- 实时渲染：`Ticker` 驱动 60 Hz `BandSmoother`（快起慢落）平滑 64 段频谱，`CustomPainter` 分层绘制星空渐变背景、频谱柱（渐变色 + 镜像反射 + 粒子 + `60 Hz / 150 Hz / 400 Hz / 1 kHz / 2.5 kHz / 6 kHz / 14 kHz` 刻度）、旋转黑胶封面（旋转速度随 `level`、尺寸随 `bass` 脉动、内圈为合成波太阳 + 网格）以及发光滑块。
+- 歌词：`LrcDocument` 解析元数据、多时间标签与同时间戳翻译行；`positionMs` 驱动当前行判定，激活行用 `ShaderMask` 渐变文字，列表（`itemExtent: 76`）自动滚动并把激活行居中，上下边缘以 `ShaderMask(BlendMode.dstIn)` 渐隐；打开本地文件时读取同名 `.lrc`，没有则显示「暂无歌词」。
+- 交互：播放 / 暂停（`ended` / `stopped` 先归零再播）、停止重播、单曲循环、进度条点击定位、音量滑块、播放列表（内置曲目 / 打开本地音频…）、`打开音频…` 文件对话框，遥测胶囊实时显示 `采样率 · 声道 · 采样格式 · 64 bands @ 30 Hz`。
+- 测试：`tests/spectrum_tests.cpp`（目标 `qflutter_spectrum_tests`）7 组共 832 项断言覆盖频段布局、静音、440 Hz 单音、80 Hz 低音能量、立体声下混与 int16 一致性、静音衰减单调性、`reset` / 采样率回退 / 16 kHz 布局；`flutter_app/test/audio_spectrum_page_test.dart` 12 项覆盖 LRC 解析、`BandSmoother` 与页面 7 项（启动加载演示曲 + 歌词并自动播放、播放 / 暂停 / 结束重播、`onSpectrum` 驱动进度与歌词高亮、循环与音量、重播、打开本地文件与同名 LRC、打开失败报错）；`flutter analyze` 无问题，`flutter test` 52 项全过，`ctest` 4/4 通过；真实 `QFlutter.exe` 验证打开窗口、自动播放、频谱 / 粒子 / 封面 / 歌词同步与滚动、暂停恢复、点击进度条定位到 0:18、拖动音量到 28%、单曲循环（0:18 → 结尾 → 回到 0:08）。
+
+Audio playback is delegated to Qt Multimedia while all visualisation and interaction live in Flutter. The main window's "音频频谱 / Audio Spectrum" button opens a 1200x800 `QFlutter Audio Spectrum` window which auto-loads the bundled demo track `assets/audio/neon_horizon.mp3` (an original 34 s / 120 BPM synthwave piece with embedded `title` / `artist` / `album` metadata) and its `neon_horizon.lrc` (metadata plus paired Chinese / English lines sharing timestamps).
+
+- **Host side (C++ / Qt)**: `AudioPlugin` (`qflutter/audio`, `StandardMessageCodec`) plays through `QMediaPlayer` + `QAudioOutput` and picks local files with Win32 `GetOpenFileNameW`; decoded PCM is tapped in parallel via `QAudioBufferOutput::audioBufferReceived` (Float32 / Int16 / Int32 / UInt8 downmixed to mono float); `SpectrumAnalyzer` (2048-point Hann radix-2 FFT, 64 logarithmic bands from 30 Hz to 16 kHz clamped to Nyquist, dB mapping from `kFloorDb = -58`, high-frequency tilt, fast-attack / slow-decay envelopes) runs every 33 ms and pushes `onSpectrum` (`bands: Float64List(64)`, `level`, `bass`, `positionMs`, `durationMs`, `state`, telemetry) and `onState` (state / metadata / error / volume / loop / audio format); single-track loop maps to `QMediaPlayer::setLoops(Infinite)` with an `EndOfMedia` fallback and a state push after `setLoop`.
+- **Flutter side**: the demo track is bundled under `assets/audio/`, copied to a temp directory at runtime so `QMediaPlayer` gets a local path, and the page accepts an injectable `AssetBundle` for tests; a 60 Hz `Ticker` + `BandSmoother` feed a `CustomPainter` (gradient bars with mirrored reflections, particles, frequency ticks, spinning vinyl / synthwave cover pulsing with bass, glowing sliders); `LrcDocument` parses metadata, multi-timestamp lines and translation rows, highlights the active line with a `ShaderMask` gradient, auto-scrolls the 76 px list and fades its top / bottom edges; play / pause / restart / loop / seek / volume / playlist / "打开音频…" cover all transport controls, and the telemetry pill reports `sample rate · channels · sample format · 64 bands @ 30 Hz`.
+- **Tests**: `tests/spectrum_tests.cpp` (target `qflutter_spectrum_tests`, 7 groups / 832 checks) covers band layout, silence, a 440 Hz tone, 80 Hz bass energy, stereo downmix matching int16, monotonic decay and `reset` / sample-rate fallback / 16 kHz layout; `flutter_app/test/audio_spectrum_page_test.dart` adds 12 tests (LRC parsing, `BandSmoother`, and 7 page tests for startup load + auto-play, play / pause / replay, `onSpectrum`-driven progress and lyric highlight, loop and volume, restart, opening a local file with sidecar LRC and error reporting). `flutter analyze` is clean, all 52 `flutter test` cases pass, `ctest` is 4/4, and the real `QFlutter.exe` was used to verify playback, spectrum / particles / cover / lyric sync and scrolling, pause / resume, seeking to 0:18, volume drag to 28% and single-track loop (0:18 → end → back to 0:08).
 
 ## 项目结构 / Project layout
 
@@ -466,6 +509,8 @@ QFlutter/
 │   │   ├── TexturePlugin.h          # qflutter/texture 外部纹理插件 (external texture plugin)
 │   │   ├── TextureDemoRenderer.h    # QPainter 原生演示帧渲染 (native demo frame renderer)
 │   │   ├── WebTexturePlugin.h       # qflutter/webtexture 插件 (WebView2 texture plugin)
+│   │   ├── AudioPlugin.h            # qflutter/audio 插件：Qt Multimedia 播放 + PCM 抓取 (audio playback plugin)
+│   │   ├── SpectrumAnalyzer.h       # 2048 点 FFT + 64 对数频段频谱分析器 (FFT spectrum analyzer)
 │   │   ├── WebViewTexture.h         # WebView2 离屏捕获到外部纹理 (offscreen WebView2 -> texture)
 │   │   ├── AppLifecycle.h           # 应用生命周期状态与窗口跟踪 (lifecycle state tracker)
 │   │   ├── SystemSettings.h         # 系统设置值与 flutter/settings JSON 编码 (settings payload)
@@ -500,6 +545,8 @@ QFlutter/
 │   │   ├── TextureDemoRenderer.cpp      # QPainter 原生演示帧 (native demo renderer)
 │   │   ├── WebTexturePlugin.cpp         # WebView2 纹理插件 (WebView2 texture plugin)
 │   │   ├── WebViewTexture.cpp           # WebView2 + WGC 捕获 + D3D11 回读 (WebView2 + WGC capture + D3D11 readback)
+│   │   ├── AudioPlugin.cpp              # 音频播放插件：QMediaPlayer + QAudioBufferOutput + 频谱事件 (audio playback + spectrum plugin)
+│   │   ├── SpectrumAnalyzer.cpp         # Hann 窗 radix-2 FFT、频段映射、包络与 level/bass (FFT analyzer implementation)
 │   │   ├── AppLifecycle.cpp             # 生命周期状态跟踪 (lifecycle state tracker)
 │   │   ├── SystemSettings.cpp           # flutter/settings JSON 编码 (settings payload)
 │   │   └── CodecTestPlugin.cpp          # 编解码回显测试插件 (codec test plugin)
@@ -509,13 +556,18 @@ QFlutter/
 │   ├── lib/texture_test_page.dart # 外部纹理测试页：Texture 控件 + 遥测/控制 (external texture test page)
 │   ├── lib/webview_texture_page.dart # WebView2 纹理测试页：网页内容 + 输入转发 + 遥测 (WebView2 texture test page)
 │   ├── lib/feishu_chat_list_page.dart # 飞书风格聊天列表：导航栏 + 分组 + 会话列表 + 聊天面板 (Feishu-style chat list)
+│   ├── lib/audio_spectrum_page.dart # 音频频谱播放器：频谱柱 / 封面 / LRC 歌词 / 播放控制 (audio spectrum player)
+│   ├── assets/audio/            # 内置演示曲目与歌词 (bundled demo track + LRC lyrics)
+│   │   ├── neon_horizon.mp3         # 原创 34 s synthwave 演示曲 (original 34 s synthwave demo)
+│   │   └── neon_horizon.lrc         # 中英文同时间戳歌词 + 元数据 (bilingual LRC with metadata)
 │   ├── lib/games/brick_breaker/  # Flame 打砖块小游戏，改编自 MIT 开源 brick_breaker (Brick Breaker mini game adapted from MIT brick_breaker)
 │   └── test/brick_breaker_test.dart # 游戏规则与 GameWidget 测试 (game rules + GameWidget tests)
 ├── plugins/qflutter_window/   # 窗口大小控制插件 (window size plugin)
 ├── tests/
 │   ├── codec_tests.cpp        # 编解码单元测试：qflutter_codec_tests (codec unit tests)
 │   ├── plugin_tests.cpp       # 生命周期/设置单元测试：qflutter_plugin_tests (plugin unit tests)
-│   └── texture_tests.cpp      # 帧打包与演示帧单元测试：qflutter_texture_tests (texture unit tests)
+│   ├── texture_tests.cpp      # 帧打包与演示帧单元测试：qflutter_texture_tests (texture unit tests)
+│   └── spectrum_tests.cpp     # 频谱分析器单元测试：qflutter_spectrum_tests (spectrum analyzer unit tests)
 ├── flutter_embedder_sdk/      # include/embedder.h + lib/windows-x64/debug/{flutter_engine.dll, icudtl.dat}
 ├── third_party/webview2/      # WebView2 SDK 头文件 WebView2.h、x64/WebView2Loader.dll、许可证与说明 (vendored WebView2 SDK)
 ├── docs/
@@ -533,14 +585,16 @@ QFlutter/
 │       ├── 05_input_ime.png            # 键盘 / IME 输入测试 (IME input test)
 │       ├── 06_codec_test.png           # 编解码测试 (codec test)
 │       ├── 07_system_test.png          # 生命周期与系统设置 (lifecycle & settings)
-│       └── 08_feishu_chat.png          # 飞书风格聊天列表 (Feishu-style chat list)
+│       ├── 08_feishu_chat.png          # 飞书风格聊天列表 (Feishu-style chat list)
+│       └── 09_audio_spectrum.png       # 音频频谱播放器 (audio spectrum player)
 └── CMakeLists.txt
 ```
 
 ## 依赖 / Requirements
 
 - CMake 3.24+
-- Qt 6.5+（Core、Gui、OpenGL 模块）
+- Qt 6.8+（Core、Gui、OpenGL、Multimedia 模块；音频播放插件使用的 `QAudioBufferOutput` 需要 6.8+，实测环境为 Qt 6.12.1 MinGW）
+- Qt Multimedia 运行库（仅 Windows 部署时）：除 `Qt6Multimedia.dll` 外还需 `Qt6Network.dll`（被 Multimedia 依赖），以及插件 `plugins/multimedia/ffmpegmediaplugin.dll`（Qt 6.12 默认后端）与其 FFmpeg 依赖 `avcodec-63.dll`、`avformat-63.dll`、`avutil-61.dll`、`swresample-7.dll`、`swscale-10.dll`；这些都在 Qt 安装目录的 `bin/` 下。`cmake --build build --target deploy`（`windeployqt`）会自动拷贝，仓库 `dist/QFlutter-debug-win64` 也已随附
 - C++17 编译器（Windows 下使用 MinGW 64-bit）
 - Flutter SDK（用于构建 Dart bundle）
 - Flutter 依赖（`flutter_app/pubspec.yaml`）：`flame` 1.38.x、`flame_forge2d` 0.19.3+7（传递依赖 `forge2d` 0.14.x），首次 `flutter pub get` 自动下载
@@ -688,7 +742,8 @@ QFlutter/
 - Flutter + Flame 小游戏（打砖块）：`flutter_app/lib/games/brick_breaker/` 改编自 MIT 开源项目 [`ufrshubham/brick_breaker`](https://github.com/ufrshubham/brick_breaker)（许可证与署名见该目录 `LICENSE.md`），使用 Flame 1.38 + flame_forge2d 碰撞物理；支持发球准备、9×6 彩色砖块（分值按行递减）、3 条生命、过关 / 失败判定、击碎砖块后球速递增、挡板反弹角度控制、暂停与重开；鼠标悬停 / 拖拽移动挡板，`A`/`D` 或 `←`/`→` 键盘操作，`空格` 发球，`P` 暂停，`R` 重开；界面包含得分 / 剩余砖块 / 生命 HUD 与发球提示、暂停、胜利、失败卡片；主界面「砖块破坏者小游戏 / Brick Breaker」按钮打开 560×720 独立窗口；`flutter_app/test/brick_breaker_test.dart` 含 7 项规则单测与 6 项 GameWidget 集成测试（含真实物理碰撞破砖）
 - 外部纹理（Flutter `Texture` 控件）：`TextureManager` 实现外部纹理完整管线 —— `createTexture` / `updateTexture` / `destroyTexture`（GUI 线程，RGBA8888 校验与紧致打包），`FlutterEngineRegisterExternalTexture` / `MarkExternalTextureFrameAvailable`，引擎光栅线程 `gl_external_texture_frame_callback` 内按需创建/更新 GL 纹理并恢复 GL 状态，`present_view` 正常合成 `Texture` 图层；`destroy` 与退出时在共享上下文释放 GL 纹理。`TexturePlugin`（`qflutter/texture`）用 `QTimer` + `QPainter`（`TextureDemoRenderer`）原生绘制动画帧演示，`flutter_app/lib/texture_test_page.dart`（主界面「纹理测试 / Texture Test」按钮打开 800×700 窗口）显示 `Texture(textureId: id)` 并支持暂停/继续、重新创建、分辨率（192/256/320）与帧率（15/30/60）切换，以及原生帧/已提交帧/GL 上传遥测；`tests/texture_tests.cpp`（目标 `qflutter_texture_tests`，70 checks）覆盖尺寸校验、紧致/带行跨度打包、拒绝非法输入、演示帧格式/不透明/确定性/动画变化；`flutter_app/test/texture_test_page_test.dart` 4 项 widget 测试覆盖创建与遥测轮询、暂停/继续、重建与销毁、失败重试
 - WebView2 外部纹理（`qflutter/webtexture`）：`WebViewTexture` + `WebTexturePlugin` 把离屏 WebView2（CompositionController + DirectComposition Visual，无可见窗口）经 `Windows.Graphics.Capture` 在 GPU 上捕获，D3D11 staging 回读为 RGBA8888 后通过 `TextureManager::submitRgbaFrame` 零额外拷贝交给引擎光栅线程上传 OpenGL；支持任意尺寸（64..2560）、加载 URL / HTML、鼠标移动/按键/滚轮转发（`SendMouseInput`，纹理像素坐标）、每 400ms 遥测（就绪状态、错误、WebView2 版本、沙箱回退、像素格式、捕获帧/已提交帧/GL 上传、回读耗时、捕获帧率）；受限环境自动 `--no-sandbox` 回退（独立用户数据目录并沿用到后续纹理）；`flutter_app/lib/webview_texture_page.dart`（主界面「WebView 纹理 / WebView Texture」按钮打开 1120×780 窗口，首页默认加载 `https://cn.bing.com/`，演示页按钮可切回内置动画 canvas + Click me 计数 + 滚动列表），`flutter_app/test/webview_texture_page_test.dart` 5 项 widget 测试覆盖创建/遥测/销毁、指针/滚轮/离开事件坐标换算、loadUrl/loadHtml、尺寸重建与失败重试；真实 `QFlutter.exe` E2E 验证首帧显示、点击页面按钮计数 0→1、重建/切 640×360、关闭窗口与主窗口退出（退出码 0）
-- 飞书风格聊天列表页面：`flutter_app/lib/feishu_chat_list_page.dart`（主界面「飞书聊天列表 / Feishu Chat」按钮打开 1200×800 窗口）用纯 Flutter 组件复刻飞书桌面端即时消息三栏 + 聊天面板界面：导航栏、可折叠消息分组栏（实时未读 / @我 计数）、会话列表（置顶、搜索 `Ctrl+K`、未读徽标、免打扰红点、`[草稿]` / `[有人@我]` 高亮、群聊九宫格头像、标签）、聊天面板（气泡、已读、回应、文件卡片、草稿同步与发送）；`flutter_app/test/feishu_chat_list_page_test.dart` 7 项 widget 测试覆盖布局 / 徽标、选中清除未读、搜索与空状态、分组过滤、草稿与发送、分组折叠、导航切换；`flutter analyze` 无问题、`flutter test` 40 项全过，真实 `QFlutter.exe` 验证打开、群聊 / 文件会话渲染、分组筛选、草稿回显与发送
+- 飞书风格聊天列表页面：`flutter_app/lib/feishu_chat_list_page.dart`（主界面「飞书聊天列表 / Feishu Chat」按钮打开 1200×800 窗口）用纯 Flutter 组件复刻飞书桌面端即时消息三栏 + 聊天面板界面：导航栏、可折叠消息分组栏（实时未读 / @我 计数）、会话列表（置顶、搜索 `Ctrl+K`、未读徽标、免打扰红点、`[草稿]` / `[有人@我]` 高亮、群聊九宫格头像、标签）、聊天面板（气泡、已读、回应、文件卡片、草稿同步与发送）；`flutter_app/test/feishu_chat_list_page_test.dart` 7 项 widget 测试覆盖布局 / 徽标、选中清除未读、搜索与空状态、分组过滤、草稿与发送、分组折叠、导航切换；`flutter analyze` 无问题、`flutter test` 52 项全过，真实 `QFlutter.exe` 验证打开、群聊 / 文件会话渲染、分组筛选、草稿回显与发送
+- 音频频谱播放器（`qflutter/audio`）：`AudioPlugin` 以 `QMediaPlayer` + `QAudioOutput` 播放音频并通过 `QAudioBufferOutput::audioBufferReceived` 同步抓取解码 PCM（Float32 / Int16 / Int32 / UInt8 下混为单声道，遥测采样率 / 声道 / 格式 / 缓冲与帧计数），`SpectrumAnalyzer` 以 2048 点 Hann 窗 radix-2 FFT 输出 64 个对数频段（30 Hz~16 kHz，上界随采样率收缩）、`level` 与 `bass`（快攻慢衰包络），33 ms 定时推送 `onSpectrum`、状态变化推送 `onState`，支持播放 / 暂停 / 停止 / 定位 / 音量 / 单曲循环（`setLoops(Infinite)` + `EndOfMedia` 兜底）/ `getState` / `pickFile` / `release`；`flutter_app/lib/audio_spectrum_page.dart`（主界面「音频频谱 / Audio Spectrum」按钮打开 1200×800 窗口）用 `Ticker` 60 Hz 平滑 + `CustomPainter` 渲染频谱柱 / 镜像反射 / 粒子 / 频率刻度、随 `level` 旋转随 `bass` 脉动的黑胶合成波封面、发光滑块与 LRC 同步歌词（`ShaderMask` 渐变高亮、自动滚动、上下渐隐），内置原创演示曲 `assets/audio/neon_horizon.mp3` 与中英文歌词 `neon_horizon.lrc`（运行时写入临时目录交给 QMediaPlayer），支持打开本地音频并读取同名 `.lrc`；`tests/spectrum_tests.cpp`（目标 `qflutter_spectrum_tests`，7 组 832 项断言）与 `flutter_app/test/audio_spectrum_page_test.dart` 12 项测试覆盖分析器与页面交互，`flutter analyze` 无问题、`flutter test` 52 项全过、`ctest` 4/4 通过，真实 `QFlutter.exe` 验证播放、频谱 / 歌词同步、暂停恢复、定位、音量与单曲循环
 - 日志模块 `include/log/log.h`：提供 `logD` / `logI` / `logW` / `logE` 函数（分别对应 `qDebug` / `qInfo` / `qWarning` / `qCritical`），统一输出 `[QFlutter][scope] ...`（scope：`app` / `engine` / `view` / `window` / `render` / `platform` / `input`），记录引擎生命周期、视图添加/移除、窗口事件与平台通道调用
 - 平台通道示例插件 `qflutter_window`：`getSize` / `setSize` / `setMinSize` / `center`（可指定 `viewId`）、`openWindow` / `closeWindow`
 

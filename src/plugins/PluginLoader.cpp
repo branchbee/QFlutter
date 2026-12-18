@@ -1,6 +1,7 @@
 #include "plugins/PluginLoader.h"
 
 #include "log/log.h"
+#include "plugins/AudioPlugin.h"
 #include "plugins/CodecTestPlugin.h"
 #include "plugins/LifecyclePlugin.h"
 #include "plugins/MouseCursorPlugin.h"
@@ -33,6 +34,7 @@ int PluginLoader::loadBuiltins() {
     if (load(std::make_unique<SettingsPlugin>())) ++loaded;
     if (load(std::make_unique<TexturePlugin>())) ++loaded;
     if (load(std::make_unique<WebTexturePlugin>())) ++loaded;
+    if (load(std::make_unique<AudioPlugin>())) ++loaded;
     if (load(std::make_unique<CodecTestPlugin>(QStringLiteral("qflutter/codec/standard"),
                                                CodecTestPlugin::Codec::Standard))) {
         ++loaded;
