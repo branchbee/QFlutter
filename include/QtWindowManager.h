@@ -19,9 +19,11 @@ public:
     QtWindowManager(const QtWindowManager&) = delete;
     QtWindowManager& operator=(const QtWindowManager&) = delete;
 
-    /// Creates (but does not show) a window bound to |viewId|.
+    /// Creates (but does not show) a window bound to |viewId|. When |frameless|
+    /// is true the native title bar/border is removed (for custom title bars);
+    /// the flag is applied before the window is shown so no recreation occurs.
     QtWindow* createWindow(FlutterViewId viewId, const QString& title,
-                           int width, int height);
+                           int width, int height, bool frameless = false);
     void showWindow(QtWindow* window);
     /// Hides the window and schedules its deletion.
     void destroyWindow(QtWindow* window);

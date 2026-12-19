@@ -374,6 +374,7 @@ class _MyHomePageState extends State<MyHomePage> {
         width: 1200,
         height: 800,
         title: 'QFlutter Feishu Chat',
+        frameless: true,
       );
       feishuChatViews.value = <int>{...feishuChatViews.value, viewId};
     } on QFlutterException catch (error) {

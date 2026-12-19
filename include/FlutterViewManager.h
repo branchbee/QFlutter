@@ -41,9 +41,11 @@ public:
     void onEngineStarted();
 
     /// Creates a secondary native window and registers a new Flutter view for
-    /// it. Returns the new view id, or -1 on failure.
+    /// it. Returns the new view id, or -1 on failure. When |frameless| is true
+    /// the window is created without a native title bar/border.
     FlutterViewId createView(int width, int height, const QString& title,
-                             QString* errorCode, QString* errorMessage);
+                             QString* errorCode, QString* errorMessage,
+                             bool frameless = false);
     /// Requests removal of a secondary view; its window is destroyed once the
     /// engine confirms. Idempotent.
     void requestRemoveView(FlutterViewId viewId);

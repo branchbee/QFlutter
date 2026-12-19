@@ -18,4 +18,6 @@ export 'src/text_input.dart' show TextInputApi;
 export 'src/texture.dart' show TextureApi, TextureInfo;
 export 'src/video.dart' show VideoApi, VideoState, VideoCreated, VideoOpenResult;
 export 'src/web_texture.dart' show WebTextureApi, WebTextureInfo, WebMouseKind;
-export 'src/window.dart' show WindowApi;
+export 'src/window.dart' show WindowApi, WindowState, ScreenInfo, WindowEdge;
+export 'src/widgets.dart'
+    show DragToMoveArea, WindowControlButtons, WindowTitleBar, WindowResizeBorder;

@@ -18,11 +18,12 @@ QtWindowManager::~QtWindowManager() {
 }
 
 QtWindow* QtWindowManager::createWindow(FlutterViewId viewId, const QString& title,
-                                        int width, int height) {
+                                        int width, int height, bool frameless) {
     auto* window = new QtWindow();
     window->setViewId(viewId);
     if (!title.isEmpty()) window->setTitle(title);
     if (width > 0 && height > 0) window->resize(width, height);
+    if (frameless) window->setFlags(Qt::Window | Qt::FramelessWindowHint);
 
     m_windows.append(window);
     QObject::connect(window, &QObject::destroyed, [this, window] {

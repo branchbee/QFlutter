@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qflutter/qflutter.dart';
 
 /// Palette sampled from the Feishu / Lark desktop light theme.
 abstract final class FeishuColors {
@@ -787,9 +788,28 @@ class _FeishuChatPageState extends State<FeishuChatPage> {
         splashFactory: NoSplash.splashFactory,
         highlightColor: Colors.transparent,
       ),
-      home: Scaffold(
-        backgroundColor: Colors.white,
-        body: CallbackShortcuts(
+      home: WindowResizeBorder(
+        viewId: widget.viewId,
+        child: Scaffold(
+          backgroundColor: Colors.white,
+          body: Column(
+            children: <Widget>[
+              WindowTitleBar(
+                viewId: widget.viewId,
+                height: 40,
+                backgroundColor: FeishuColors.navBg,
+                iconColor: const Color(0xFF646A73),
+                title: const Text(
+                  '飞书',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Color(0xFF1F2329),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: CallbackShortcuts(
           bindings: <ShortcutActivator, VoidCallback>{
             const SingleActivator(LogicalKeyboardKey.keyK, control: true):
                 () {
@@ -834,6 +854,10 @@ class _FeishuChatPageState extends State<FeishuChatPage> {
                 ),
               ],
             ),
+          ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

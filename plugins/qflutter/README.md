@@ -17,7 +17,7 @@ dependencies:
 
 | 入口 | 通道 | 能力 |
 | --- | --- | --- |
-| `QFlutter.window` | `qflutter/window` | `getSize` / `setSize` / `setMinSize` / `center` / `openWindow` / `closeWindow` |
+| `QFlutter.window` | `qflutter/window` | 几何：`getSize` / `setSize` / `setMinSize` / `center` / `openWindow` / `closeWindow`；窗口壳：`setAlwaysOnTop` / `setOpacity` / `setFrameless` / `setFullScreen` / `minimize` / `maximize` / `restore` / `toggleMaximize` / `getWindowState` / `getPosition` / `setPosition` / `getBounds` / `setBounds` / `getScreens` / `startSystemMove` / `startSystemResize`；事件流 `onWindowState` |
 | `QFlutter.audio` | `qflutter/audio` | `open` / `play` / `pause` / `stop` / `seek` / `setVolume` / `setLoop` / `getState` / `pickFile` / `release`；事件流 `onState` / `onSpectrum` |
 | `QFlutter.video` | `qflutter/video` | `createVideo` / `destroyVideo` / `open` / `play` / `pause` / `stop` / `seek` / `setVolume` / `setMuted` / `setLoop` / `setRate` / `getInfo` / `pickFile`；事件流 `onVideoState` |
 | `QFlutter.texture` | `qflutter/texture` | `createTexture` / `destroyTexture` / `setPlaying` / `getInfo` |
@@ -42,6 +42,33 @@ import 'package:qflutter/qflutter.dart';
 final size = await QFlutter.window.getSize();
 final viewId = await QFlutter.window.openWindow(width: 1024, height: 768, title: '子窗口');
 await QFlutter.window.closeWindow(viewId);
+
+// 窗口壳：无边框 + 自绘标题栏
+final shell = await QFlutter.window.openWindow(
+  width: 1200, height: 800, title: '客户端', frameless: true);
+await QFlutter.window.setAlwaysOnTop(true, viewId: shell);
+await QFlutter.window.setOpacity(0.95, viewId: shell);
+final state = await QFlutter.window.getWindowState(viewId: shell); // maximized/x/y/...
+final screens = await QFlutter.window.getScreens();                // 跨多屏定位
+QFlutter.window.onWindowState.listen((s) { /* 同步自绘标题栏按钮状态 */ });
+
+// 自绘标题栏组件（package:qflutter/qflutter.dart 已导出）
+// WindowResizeBorder(            // 8 向原生 resize 边框
+//   viewId: shell,
+//   child: Column(children: [
+//     WindowTitleBar(viewId: shell, title: Text('客户端')), // 拖拽移动 + 双击最大化 + 最小化/最大化/关闭
+//     Expanded(child: body),
+//   ]),
+// )
+// 也可单独使用 DragToMoveArea / WindowControlButtons。
+//
+// 控件说明：
+// - DragToMoveArea / WindowResizeBorder 直接监听原始指针事件（Listener），
+//   每次按下都会启动系统移动/缩放；即使系统吞掉了鼠标抬起、窗口失焦或切到后台
+//   再切回前台，标题栏和缩放边框仍可继续使用。DragToMoveArea 在 500 ms 内
+//   同位置（8 px 内）第二次按下时切换最大化/还原。
+// - WindowControlButtons 订阅 onWindowState 同步最大化/还原图标，onClose 可覆盖
+//   关闭行为（如主窗口退出应用）。
 
 // 音频 + 频谱
 await QFlutter.audio.open(path);

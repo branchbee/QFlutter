@@ -116,6 +116,32 @@ bool QtWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* 
                     // Flush whatever became ready for the final size.
                     emit vsyncPumpRequested();
                 }
+                // The native modal move/size loop consumes the mouse-up, and a
+                // focus change (window sent to the background mid-drag) or
+                // WM_CANCELMODE can end it without Qt ever seeing a release.
+                // Hand Flutter the pointer-up it is waiting for; without it a
+                // drag gesture stays stuck and the title bar stops responding.
+                flushPointerRelease("move/size loop ended");
+                break;
+            case WM_CANCELMODE:
+                flushPointerRelease("cancel mode");
+                break;
+            case WM_CAPTURECHANGED:
+                // A click on the title bar / resize border starts an OS move or
+                // size loop. When the user clicks without dragging, Windows
+                // consumes the mouse-up and ends the loop without ever sending
+                // WM_EXITSIZEMOVE or a Qt mouse release. Capture is released
+                // as the loop ends and the button is already up by then, so
+                // this is the reliable place to hand Flutter its pointer-up.
+                if (m_pointerDown &&
+                    (::GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0) {
+                    flushPointerRelease("capture lost");
+                }
+                break;
+            case WM_ACTIVATE:
+                if (LOWORD(msg->wParam) == WA_INACTIVE) {
+                    flushPointerRelease("deactivated");
+                }
                 break;
             case WM_TIMER:
                 if (m_inSizeMove && msg->wParam == kSizeMovePumpTimerId) {
@@ -240,6 +266,7 @@ void QtWindow::mousePressEvent(QMouseEvent* e) {
     m_lastMousePosition = e->position();
     const int buttons = static_cast<int>(e->buttons());
     const int otherButtons = buttons & ~static_cast<int>(e->button());
+    m_pointerDown = true;
     // Per the embedder contract, pressing another button while one is already
     // held is reported as a move, not as a new down event.
     emit pointerEvent(m_lastMousePosition.x(), m_lastMousePosition.y(),
@@ -249,8 +276,25 @@ void QtWindow::mousePressEvent(QMouseEvent* e) {
 void QtWindow::mouseReleaseEvent(QMouseEvent* e) {
     m_lastMousePosition = e->position();
     const int buttons = static_cast<int>(e->buttons());
+    const bool hadPress = m_pointerDown;
+    m_pointerDown = buttons != 0;
+    if (!hadPress) {
+        // A synthetic release was already delivered (native move/size loop,
+        // deactivation or cancel mode); drop the duplicate so Flutter sees
+        // exactly one pointer-up per press.
+        return;
+    }
     emit pointerEvent(m_lastMousePosition.x(), m_lastMousePosition.y(),
                       buttons ? kPointerMove : kPointerUp, buttons, 0.0, 0.0);
+}
+
+void QtWindow::flushPointerRelease(const char* reason) {
+    if (!m_pointerDown) return;
+    m_pointerDown = false;
+    logD(kWindow) << "synthesizing pointer release (" << reason << ") for"
+                  << title();
+    emit pointerEvent(m_lastMousePosition.x(), m_lastMousePosition.y(), kPointerUp, 0,
+                      0.0, 0.0);
 }
 
 void QtWindow::wheelEvent(QWheelEvent* e) {

@@ -145,7 +145,8 @@ void FlutterViewManager::attachWindow(QtWindow* win, FlutterViewId viewId, bool 
 }
 
 FlutterViewId FlutterViewManager::createView(int width, int height, const QString& title,
-                                             QString* errorCode, QString* errorMessage) {
+                                             QString* errorCode, QString* errorMessage,
+                                             bool frameless) {
     if (!m_engine || !m_engine->isRunning()) {
         logW(kView) << "cannot create view: engine is not running";
         if (errorCode) *errorCode = QStringLiteral("NO_ENGINE");
@@ -164,7 +165,8 @@ FlutterViewId FlutterViewManager::createView(int width, int height, const QStrin
 
     const FlutterViewId viewId = m_nextViewId++;
     QtWindow* win = m_windows->createWindow(
-        viewId, title.isEmpty() ? QStringLiteral("QFlutter Window") : title, width, height);
+        viewId, title.isEmpty() ? QStringLiteral("QFlutter Window") : title, width, height,
+        frameless);
     logI(kView) << "creating view" << viewId << "window" << win->title()
                 << width << "x" << height;
 

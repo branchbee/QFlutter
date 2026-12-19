@@ -73,7 +73,13 @@ protected:
     void keyReleaseEvent(QKeyEvent* event) override;
 
 private:
+    /// Emits a synthetic pointer-up if Flutter still believes a mouse button
+    /// is held (used when the OS takes over or drops the real release).
+    void flushPointerRelease(const char* reason);
+
     QPointF m_lastMousePosition;
+    /// True between a press forwarded to Flutter and its matching release.
+    bool m_pointerDown = false;
     qint64 m_viewId = -1;
 #ifdef Q_OS_WIN
     bool m_inSizeMove = false;

@@ -1,7 +1,9 @@
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:qflutter/qflutter.dart';
 
 void main() {
@@ -66,6 +68,137 @@ void main() {
         throwsA(isA<QFlutterException>()
             .having((e) => e.code, 'code', 'INVALID_ARGS')),
       );
+    });
+
+    test('getWindowState parses the shell state map', () async {
+      mock(channel, (call) async {
+        expect(call.method, 'getWindowState');
+        return <String, Object?>{
+          'viewId': 2,
+          'maximized': true,
+          'minimized': false,
+          'fullScreen': false,
+          'active': true,
+          'visible': true,
+          'frameless': true,
+          'alwaysOnTop': false,
+          'opacity': 0.9,
+          'x': 100,
+          'y': 200,
+          'width': 1200,
+          'height': 800,
+        };
+      });
+      final state = await QFlutter.window.getWindowState(viewId: 2);
+      expect(state.viewId, 2);
+      expect(state.maximized, isTrue);
+      expect(state.frameless, isTrue);
+      expect(state.opacity, 0.9);
+      expect(state.bounds, const Rect.fromLTWH(100, 200, 1200, 800));
+    });
+
+    test('setBounds sends x/y/width/height as doubles', () async {
+      mock(channel, (call) async {
+        expect(call.method, 'setBounds');
+        final args = call.arguments as Map;
+        expect(args['x'], 10.0);
+        expect(args['y'], 20.0);
+        expect(args['width'], 640.0);
+        expect(args['height'], 480.0);
+        return null;
+      });
+      await QFlutter.window.setBounds(const Rect.fromLTWH(10, 20, 640, 480));
+    });
+
+    test('getScreens parses each display', () async {
+      mock(channel, (call) async {
+        expect(call.method, 'getScreens');
+        return <Object?>[
+          <String, Object?>{
+            'name': 'PRIMARY',
+            'x': 0,
+            'y': 0,
+            'width': 1920,
+            'height': 1080,
+            'devicePixelRatio': 1.5,
+            'isPrimary': true,
+          },
+          <String, Object?>{
+            'name': 'SECOND',
+            'x': 1920,
+            'y': 0,
+            'width': 2560,
+            'height': 1440,
+            'devicePixelRatio': 1.0,
+            'isPrimary': false,
+          },
+        ];
+      });
+      final screens = await QFlutter.window.getScreens();
+      expect(screens.length, 2);
+      expect(screens[0].isPrimary, isTrue);
+      expect(screens[0].devicePixelRatio, 1.5);
+      expect(screens[1].geometry, const Rect.fromLTWH(1920, 0, 2560, 1440));
+    });
+
+    test('startSystemResize sends the edge wire name', () async {
+      mock(channel, (call) async {
+        expect(call.method, 'startSystemResize');
+        final args = call.arguments as Map;
+        expect(args['edge'], 'bottomRight');
+        expect(args['viewId'], 4.0);
+        return null;
+      });
+      await QFlutter.window.startSystemResize(WindowEdge.bottomRight, viewId: 4);
+    });
+
+    test('openWindow forwards frameless/alwaysOnTop/opacity', () async {
+      mock(channel, (call) async {
+        expect(call.method, 'createWindow');
+        final args = call.arguments as Map;
+        expect(args['frameless'], true);
+        expect(args['alwaysOnTop'], true);
+        expect(args['opacity'], 0.8);
+        return 9.0;
+      });
+      expect(
+        await QFlutter.window.openWindow(frameless: true, alwaysOnTop: true, opacity: 0.8),
+        9,
+      );
+    });
+
+    test('rejects out-of-range opacity before calling host', () async {
+      await expectLater(
+        QFlutter.window.setOpacity(1.5),
+        throwsA(isA<QFlutterException>()
+            .having((e) => e.code, 'code', 'INVALID_ARGS')),
+      );
+    });
+
+    test('onWindowState push is decoded into a typed stream event', () async {
+      final api = QFlutter.window;
+      final future = api.onWindowState.first;
+      const codec = StandardMethodCodec();
+      final data = codec.encodeMethodCall(const MethodCall('onWindowState', <String, Object?>{
+        'viewId': 0,
+        'maximized': true,
+        'minimized': false,
+        'fullScreen': false,
+        'active': true,
+        'visible': true,
+        'frameless': false,
+        'alwaysOnTop': false,
+        'opacity': 1.0,
+        'x': 0,
+        'y': 0,
+        'width': 1100,
+        'height': 720,
+      }));
+      await messenger.handlePlatformMessage('qflutter/window', data, (_) {});
+      final state = await future;
+      expect(state.viewId, 0);
+      expect(state.maximized, isTrue);
+      expect(state.size, const Size(1100, 720));
     });
   });
 
@@ -221,6 +354,191 @@ void main() {
             .having((e) => e.code, 'code', 'CLIPBOARD_TOO_LARGE')
             .having((e) => e.message, 'message', 'too big')),
       );
+    });
+  });
+
+  group('window shell widgets', () {
+    late List<MethodCall> calls;
+
+    void mockWindow() {
+      calls = <MethodCall>[];
+      mock(const MethodChannel('qflutter/window'), (call) async {
+        calls.add(call);
+        switch (call.method) {
+          case 'getWindowState':
+            return <String, Object?>{
+              'viewId': 7,
+              'maximized': false,
+              'minimized': false,
+              'fullScreen': false,
+              'active': true,
+              'visible': true,
+              'frameless': true,
+              'alwaysOnTop': false,
+              'opacity': 1.0,
+              'x': 0.0,
+              'y': 0.0,
+              'width': 400.0,
+              'height': 300.0,
+            };
+          case 'toggleMaximize':
+            return <String, Object?>{
+              'viewId': 7,
+              'maximized': true,
+              'minimized': false,
+              'fullScreen': false,
+              'active': true,
+              'visible': true,
+              'frameless': true,
+              'alwaysOnTop': false,
+              'opacity': 1.0,
+              'x': 0.0,
+              'y': 0.0,
+              'width': 800.0,
+              'height': 600.0,
+            };
+          default:
+            return null;
+        }
+      });
+    }
+
+    List<String> methods() => calls.map((c) => c.method).toList();
+
+    Future<void> send(
+      WidgetTester tester,
+      int pointer,
+      Offset position,
+      Duration timeStamp, {
+      required bool down,
+    }) async {
+      final int viewId = tester.view.viewId;
+      if (down) {
+        tester.binding.handlePointerEvent(PointerDownEvent(
+          viewId: viewId,
+          pointer: pointer,
+          position: position,
+          buttons: kPrimaryButton,
+          timeStamp: timeStamp,
+        ));
+      } else {
+        tester.binding.handlePointerEvent(PointerUpEvent(
+          viewId: viewId,
+          pointer: pointer,
+          position: position,
+          buttons: 0,
+          timeStamp: timeStamp,
+        ));
+      }
+      await tester.pump();
+    }
+
+    Future<void> pumpArea(WidgetTester tester) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: DragToMoveArea(
+              viewId: 7,
+              child: const SizedBox(width: 200, height: 40),
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('every press starts a system move even if a release was lost',
+        (tester) async {
+      mockWindow();
+      await pumpArea(tester);
+
+      // First press, with no release ever delivered (the OS move loop took it).
+      await send(tester, 1, const Offset(50, 20), Duration.zero, down: true);
+      expect(methods(), contains('startSystemMove'));
+
+      calls.clear();
+
+      // Pressing again after returning from the background must still move.
+      await send(tester, 2, const Offset(50, 20),
+          const Duration(milliseconds: 800), down: true);
+      expect(methods(), contains('startSystemMove'));
+
+      await send(tester, 2, const Offset(50, 20),
+          const Duration(milliseconds: 820), down: false);
+    });
+
+    testWidgets('double press toggles maximize instead of moving again',
+        (tester) async {
+      mockWindow();
+      await pumpArea(tester);
+
+      await send(tester, 1, const Offset(50, 20), Duration.zero, down: true);
+      await send(tester, 1, const Offset(50, 20),
+          const Duration(milliseconds: 40), down: false);
+      calls.clear();
+
+      await send(tester, 2, const Offset(52, 21),
+          const Duration(milliseconds: 120), down: true);
+      expect(methods(), contains('toggleMaximize'));
+      expect(methods(), isNot(contains('startSystemMove')));
+
+      await send(tester, 2, const Offset(52, 21),
+          const Duration(milliseconds: 160), down: false);
+    });
+
+    testWidgets('slow second press drags instead of maximizing', (tester) async {
+      mockWindow();
+      await pumpArea(tester);
+
+      await send(tester, 1, const Offset(50, 20), Duration.zero, down: true);
+      await send(tester, 1, const Offset(50, 20),
+          const Duration(milliseconds: 40), down: false);
+      calls.clear();
+
+      await send(tester, 2, const Offset(50, 20),
+          const Duration(milliseconds: 600), down: true);
+      expect(methods(), contains('startSystemMove'));
+      expect(methods(), isNot(contains('toggleMaximize')));
+
+      await send(tester, 2, const Offset(50, 20),
+          const Duration(milliseconds: 640), down: false);
+    });
+
+    testWidgets('resize border handles start a system resize on press',
+        (tester) async {
+      mockWindow();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: WindowResizeBorder(
+              viewId: 7,
+              child: const SizedBox(width: 200, height: 200),
+            ),
+          ),
+        ),
+      );
+
+      // Bottom-right corner handle.
+      await send(tester, 1, const Offset(198, 198), Duration.zero, down: true);
+      await send(tester, 1, const Offset(198, 198),
+          const Duration(milliseconds: 20), down: false);
+      final MethodCall corner =
+          calls.firstWhere((c) => c.method == 'startSystemResize');
+      expect((corner.arguments as Map)['edge'], 'bottomRight');
+
+      calls.clear();
+
+      // Left edge handle.
+      await send(tester, 2, const Offset(2, 100),
+          const Duration(milliseconds: 100), down: true);
+      await send(tester, 2, const Offset(2, 100),
+          const Duration(milliseconds: 120), down: false);
+      final MethodCall left =
+          calls.firstWhere((c) => c.method == 'startSystemResize');
+      expect((left.arguments as Map)['edge'], 'left');
     });
   });
 }
