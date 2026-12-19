@@ -1,8 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qflutter_window/qflutter_window.dart';
+import 'package:qflutter/qflutter.dart';
 
 /// Test page for the host `flutter/mousecursor` plugin (MouseCursorPlugin).
 ///
@@ -52,11 +51,8 @@ class _CursorTestPageState extends State<CursorTestPage> {
     // Leave the window with the default cursor when the page goes away. The
     // window may already be closing, so ignore a failed restore.
     unawaited(
-      SystemChannels.mouseCursor
-          .invokeMethod<void>('activateSystemCursor', <String, dynamic>{
-            'device': widget.viewId,
-            'kind': 'basic',
-          })
+      QFlutter.mouseCursor
+          .activateSystemCursor(device: widget.viewId, kind: CursorKind.basic)
           .catchError((Object _) {}),
     );
     super.dispose();
@@ -75,13 +71,13 @@ class _CursorTestPageState extends State<CursorTestPage> {
 
   Future<void> _activate(String kind) async {
     try {
-      await SystemChannels.mouseCursor.invokeMethod<void>(
-        'activateSystemCursor',
-        <String, dynamic>{'device': widget.viewId, 'kind': kind},
+      await QFlutter.mouseCursor.activateSystemCursor(
+        device: widget.viewId,
+        kind: kind,
       );
       if (!mounted) return;
       setState(() => _status = '已激活 / activated: $kind');
-    } on PlatformException catch (error) {
+    } on QFlutterException catch (error) {
       if (!mounted) return;
       setState(() => _status = '错误 / error: ${error.code} ${error.message}');
     }
@@ -110,8 +106,8 @@ class _CursorTestPageState extends State<CursorTestPage> {
 
   Future<void> _closeWindow() async {
     try {
-      await QFlutterWindow.closeWindow(widget.viewId);
-    } on QFlutterWindowException {
+      await QFlutter.window.closeWindow(widget.viewId);
+    } on QFlutterException {
       // The implicit (main) view cannot be closed; ignore.
     }
   }

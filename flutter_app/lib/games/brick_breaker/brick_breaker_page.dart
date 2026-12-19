@@ -1,7 +1,7 @@
 import 'package:flame/game.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qflutter_window/qflutter_window.dart';
+import 'package:qflutter/qflutter.dart';
 
 import 'brick_breaker_game.dart';
 import 'brick_breaker_state.dart';
@@ -143,8 +143,8 @@ class _BrickBreakerPageState extends State<BrickBreakerPage> {
 
   Future<void> _closeWindow() async {
     try {
-      await QFlutterWindow.closeWindow(widget.viewId);
-    } on QFlutterWindowException catch (error) {
+      await QFlutter.window.closeWindow(widget.viewId);
+    } on QFlutterException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,

@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qflutter/qflutter.dart';
 
 /// Audio Spectrum Player: a dark neon visualizer driven by the native
 /// `qflutter/audio` plugin (Qt Multimedia playback + FFT spectrum push).
@@ -424,7 +425,8 @@ class AudioSpectrumPage extends StatefulWidget {
 
 class _AudioSpectrumPageState extends State<AudioSpectrumPage>
     with SingleTickerProviderStateMixin {
-  static const MethodChannel _channel = MethodChannel('qflutter/audio');
+  StreamSubscription<AudioState>? _stateSub;
+  StreamSubscription<AudioSpectrum>? _spectrumSub;
 
   final ValueNotifier<AudioFrame> _frame = ValueNotifier<AudioFrame>(
     AudioFrame(),
@@ -461,7 +463,8 @@ class _AudioSpectrumPageState extends State<AudioSpectrumPage>
   @override
   void initState() {
     super.initState();
-    _channel.setMethodCallHandler(_handleNativeCall);
+    _stateSub = QFlutter.audio.onState.listen(_applyTrackState);
+    _spectrumSub = QFlutter.audio.onSpectrum.listen(_applySpectrum);
     _ticker = createTicker(_onTick)..start();
     unawaited(_bootstrap());
   }
@@ -469,12 +472,13 @@ class _AudioSpectrumPageState extends State<AudioSpectrumPage>
   @override
   void dispose() {
     _ticker.dispose();
-    _channel.setMethodCallHandler(null);
+    unawaited(_stateSub?.cancel());
+    unawaited(_spectrumSub?.cancel());
     _frame.dispose();
     _time.dispose();
     _discAngle.dispose();
     _lyricScroll.dispose();
-    unawaited(_fireAndForget('release'));
+    unawaited(QFlutter.audio.release().catchError((Object _) {}));
     super.dispose();
   }
 
@@ -558,12 +562,10 @@ class _AudioSpectrumPageState extends State<AudioSpectrumPage>
     // onState (with its own defaults) while open() is in flight.
     final bool wantLoop = _loop;
     final double wantVolume = _volume;
-    final Object? result = await _invoke('open', <String, Object?>{
-      'path': path,
-    });
-    if (result == null && _error.isNotEmpty) return;
-    await _invoke('setLoop', <String, Object?>{'enabled': wantLoop});
-    await _invoke('setVolume', <String, Object?>{'volume': wantVolume});
+    final bool opened = await _call(() => QFlutter.audio.open(path));
+    if (!opened) return;
+    await _call(() => QFlutter.audio.setLoop(wantLoop));
+    await _call(() => QFlutter.audio.setVolume(wantVolume));
     if (mounted) {
       setState(() {
         _loop = wantLoop;
@@ -571,61 +573,34 @@ class _AudioSpectrumPageState extends State<AudioSpectrumPage>
       });
     }
     if (autoPlay) {
-      await _invoke('play');
+      await _call(QFlutter.audio.play);
     }
   }
 
-  Future<Object?> _invoke(String method, [Map<String, Object?>? args]) async {
+  /// Runs a host audio call and surfaces failures in the page error state.
+  /// Returns false when the call failed so callers can stop a sequence.
+  Future<bool> _call(Future<void> Function() action) async {
     try {
-      return await _channel.invokeMethod<Object?>(method, args);
-    } on MissingPluginException {
+      await action();
+      return true;
+    } on QFlutterException catch (error) {
       if (mounted) {
         setState(() {
-          _error = '宿主未加载 qflutter/audio 插件';
+          _error = error.code == 'UNIMPLEMENTED'
+              ? '宿主未加载 qflutter/audio 插件'
+              : (error.message ?? error.code);
           _playbackState = 'error';
         });
       }
-      return null;
-    } on PlatformException catch (error) {
-      if (mounted) {
-        setState(() {
-          _error = error.message ?? error.code;
-          _playbackState = 'error';
-        });
-      }
-      return null;
+      return false;
     }
   }
 
-  Future<void> _fireAndForget(String method) async {
-    try {
-      await _channel.invokeMethod<Object?>(method);
-    } catch (_) {
-      // The window or engine may already be gone while disposing.
-    }
-  }
-
-  Future<void> _handleNativeCall(MethodCall call) async {
+  void _applyTrackState(AudioState info) {
     if (!mounted) return;
-    final Object? arguments = call.arguments;
-    if (arguments is! Map) return;
-    final Map<Object?, Object?> map = arguments.cast<Object?, Object?>();
-    if (call.method == 'onState') {
-      _applyTrackState(map);
-    } else if (call.method == 'onSpectrum') {
-      _applySpectrum(map);
-    }
-  }
-
-  String _stateFromMap(Map<Object?, Object?> map) {
-    final Object? state = map['state'];
-    return state is String && state.isNotEmpty ? state : _playbackState;
-  }
-
-  void _applyTrackState(Map<Object?, Object?> map) {
-    final AudioTrackInfo info = AudioTrackInfo.fromMap(map);
+    final String state = info.state.wire;
     setState(() {
-      if (info.state.isNotEmpty) _playbackState = info.state;
+      _playbackState = state;
       if (info.title.isNotEmpty) _title = info.title;
       if (info.artist.isNotEmpty) _artist = info.artist;
       if (info.album.isNotEmpty) _album = info.album;
@@ -647,7 +622,7 @@ class _AudioSpectrumPageState extends State<AudioSpectrumPage>
         bass: info.bass,
         positionMs: info.positionMs.toDouble(),
         durationMs: info.durationMs.toDouble(),
-        state: info.state.isEmpty ? _playbackState : info.state,
+        state: state,
         audioBuffers: info.audioBuffers,
       );
     } else {
@@ -658,33 +633,28 @@ class _AudioSpectrumPageState extends State<AudioSpectrumPage>
         bass: previous.bass,
         positionMs: info.positionMs.toDouble(),
         durationMs: info.durationMs.toDouble(),
-        state: info.state.isEmpty ? _playbackState : info.state,
+        state: state,
         audioBuffers: info.audioBuffers,
       );
     }
     _updateActiveLine(info.positionMs.toDouble());
   }
 
-  void _applySpectrum(Map<Object?, Object?> map) {
-    double asDouble(Object? value, [double fallback = 0.0]) {
-      if (value is num && value.isFinite) return value.toDouble();
-      return fallback;
-    }
-
-    final List<double> bands = parseBands(map['bands']);
-    final String state = _stateFromMap(map);
-    final double positionMs = asDouble(map['positionMs']);
-    final double durationMs = asDouble(map['durationMs']);
-    final int sampleRate = (map['sampleRate'] as num?)?.toInt() ?? 0;
-    final int channels = (map['channels'] as num?)?.toInt() ?? 0;
-    final Object? rawFormat = map['sampleFormat'];
-    final String sampleFormat = rawFormat is String ? rawFormat : '';
-    final int audioBuffers = (map['audioBuffers'] as num?)?.toInt() ?? 0;
+  void _applySpectrum(AudioSpectrum info) {
+    if (!mounted) return;
+    final List<double> bands = parseBands(info.bands);
+    final String state = info.state.wire;
+    final double positionMs = info.positionMs.toDouble();
+    final double durationMs = info.durationMs.toDouble();
+    final int sampleRate = info.sampleRate;
+    final int channels = info.channels;
+    final String sampleFormat = info.sampleFormat;
+    final int audioBuffers = info.audioBuffers;
     _smoother.setTarget(bands);
     _frame.value = AudioFrame(
       bands: bands,
-      level: asDouble(map['level']).clamp(0.0, 1.0),
-      bass: asDouble(map['bass']).clamp(0.0, 1.0),
+      level: info.level.clamp(0.0, 1.0),
+      bass: info.bass.clamp(0.0, 1.0),
       positionMs: positionMs,
       durationMs: durationMs,
       state: state,
@@ -774,19 +744,19 @@ class _AudioSpectrumPageState extends State<AudioSpectrumPage>
   Future<void> _togglePlayPause() async {
     if (_busy) return;
     if (_playbackState == 'playing') {
-      await _invoke('pause');
+      await _call(QFlutter.audio.pause);
     } else {
       if (_playbackState == 'ended' || _playbackState == 'stopped') {
-        await _invoke('seek', <String, Object?>{'positionMs': 0});
+        await _call(() => QFlutter.audio.seek(0));
       }
-      await _invoke('play');
+      await _call(QFlutter.audio.play);
     }
   }
 
   Future<void> _restart() async {
     if (_busy) return;
-    await _invoke('seek', <String, Object?>{'positionMs': 0});
-    await _invoke('play');
+    await _call(() => QFlutter.audio.seek(0));
+    await _call(QFlutter.audio.play);
   }
 
   Future<void> _toggleLoop() async {
@@ -794,7 +764,7 @@ class _AudioSpectrumPageState extends State<AudioSpectrumPage>
     setState(() {
       _loop = next;
     });
-    await _invoke('setLoop', <String, Object?>{'enabled': next});
+    await _call(() => QFlutter.audio.setLoop(next));
   }
 
   Future<void> _commitVolume(double value) async {
@@ -802,7 +772,7 @@ class _AudioSpectrumPageState extends State<AudioSpectrumPage>
     setState(() {
       _volume = clamped;
     });
-    await _invoke('setVolume', <String, Object?>{'volume': clamped});
+    await _call(() => QFlutter.audio.setVolume(clamped));
   }
 
   Future<void> _seekTo(double positionMs) async {
@@ -813,15 +783,27 @@ class _AudioSpectrumPageState extends State<AudioSpectrumPage>
     setState(() {
       _dragPositionMs = null;
     });
-    await _invoke('seek', <String, Object?>{'positionMs': target.round()});
+    await _call(() => QFlutter.audio.seek(target.round()));
   }
 
   Future<void> _pickFile() async {
     if (_busy) return;
-    final Object? result = await _invoke('pickFile');
+    String rawPath = '';
+    try {
+      rawPath = await QFlutter.audio.pickFile();
+    } on QFlutterException catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error.code == 'UNIMPLEMENTED'
+              ? '宿主未加载 qflutter/audio 插件'
+              : (error.message ?? error.code);
+          _playbackState = 'error';
+        });
+      }
+      return;
+    }
     if (!mounted) return;
-    final Object? rawPath = result is Map ? result['path'] : null;
-    if (rawPath is! String || rawPath.isEmpty) return;
+    if (rawPath.isEmpty) return;
     final String name = rawPath
         .split(RegExp(r'[\\/]'))
         .last

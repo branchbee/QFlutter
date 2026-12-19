@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:qflutter_window/qflutter_window.dart';
+import 'package:qflutter/qflutter.dart';
 
 import 'audio_spectrum_page.dart';
 import 'codec_test_page.dart';
@@ -243,179 +243,187 @@ class _MyHomePageState extends State<MyHomePage> {
 
   Future<void> _refreshWindowSize() async {
     try {
-      final size = await QFlutterWindow.getSize(viewId: _viewId);
+      final size = await QFlutter.window.getSize(viewId: _viewId);
       if (!mounted) return;
       setState(() => _windowSize = size);
-    } on QFlutterWindowException {
+    } on QFlutterException {
       // The window plugin is optional when running on another host.
     }
   }
 
   Future<void> _resizeWindow(double width, double height) async {
     try {
-      final applied = await QFlutterWindow.setSize(
+      final applied = await QFlutter.window.setSize(
         width,
         height,
         viewId: _viewId,
       );
       if (!mounted) return;
       setState(() => _windowSize = applied);
-    } on QFlutterWindowException catch (error) {
+    } on QFlutterException catch (error) {
       _showError(error);
     }
   }
 
   Future<void> _openWindow() async {
     try {
-      await QFlutterWindow.openWindow(
+      await QFlutter.window.openWindow(
         width: 800,
         height: 600,
         title: 'QFlutter Window',
       );
-    } on QFlutterWindowException catch (error) {
+    } on QFlutterException catch (error) {
       _showError(error);
     }
   }
 
   Future<void> _openInputTestWindow() async {
     try {
-      final viewId = await QFlutterWindow.openWindow(
+      final viewId = await QFlutter.window.openWindow(
         width: 760,
         height: 680,
         title: 'QFlutter IME Test',
       );
       inputTestViews.value = <int>{...inputTestViews.value, viewId};
-    } on QFlutterWindowException catch (error) {
+    } on QFlutterException catch (error) {
       _showError(error);
     }
   }
 
   Future<void> _openCursorTestWindow() async {
     try {
-      final viewId = await QFlutterWindow.openWindow(
+      final viewId = await QFlutter.window.openWindow(
         width: 760,
         height: 680,
         title: 'QFlutter Cursor Test',
       );
       cursorTestViews.value = <int>{...cursorTestViews.value, viewId};
-    } on QFlutterWindowException catch (error) {
+    } on QFlutterException catch (error) {
       _showError(error);
     }
   }
 
   Future<void> _openCodecTestWindow() async {
     try {
-      final viewId = await QFlutterWindow.openWindow(
+      final viewId = await QFlutter.window.openWindow(
         width: 860,
         height: 760,
         title: 'QFlutter Codec Test',
       );
       codecTestViews.value = <int>{...codecTestViews.value, viewId};
-    } on QFlutterWindowException catch (error) {
+    } on QFlutterException catch (error) {
       _showError(error);
     }
   }
 
   Future<void> _openSystemTestWindow() async {
     try {
-      final viewId = await QFlutterWindow.openWindow(
+      final viewId = await QFlutter.window.openWindow(
         width: 760,
         height: 600,
         title: 'QFlutter System Test',
       );
       systemTestViews.value = <int>{...systemTestViews.value, viewId};
-    } on QFlutterWindowException catch (error) {
+    } on QFlutterException catch (error) {
       _showError(error);
     }
   }
 
   Future<void> _openBrickBreakerWindow() async {
     try {
-      final viewId = await QFlutterWindow.openWindow(
+      final viewId = await QFlutter.window.openWindow(
         width: 560,
         height: 720,
         title: 'QFlutter Brick Breaker',
       );
       gameViews.value = <int>{...gameViews.value, viewId};
-    } on QFlutterWindowException catch (error) {
+    } on QFlutterException catch (error) {
       _showError(error);
     }
   }
 
   Future<void> _openTextureTestWindow() async {
     try {
-      final viewId = await QFlutterWindow.openWindow(
+      final viewId = await QFlutter.window.openWindow(
         width: 800,
         height: 700,
         title: 'QFlutter Texture Test',
       );
       textureTestViews.value = <int>{...textureTestViews.value, viewId};
-    } on QFlutterWindowException catch (error) {
+    } on QFlutterException catch (error) {
       _showError(error);
     }
   }
 
   Future<void> _openWebViewTextureWindow() async {
     try {
-      final viewId = await QFlutterWindow.openWindow(
+      final viewId = await QFlutter.window.openWindow(
         width: 1120,
         height: 780,
         title: 'QFlutter WebView Texture',
       );
       webViewTextureViews.value = <int>{...webViewTextureViews.value, viewId};
-    } on QFlutterWindowException catch (error) {
+    } on QFlutterException catch (error) {
       _showError(error);
     }
   }
 
   Future<void> _openFeishuChatWindow() async {
     try {
-      final viewId = await QFlutterWindow.openWindow(
+      final viewId = await QFlutter.window.openWindow(
         width: 1200,
         height: 800,
         title: 'QFlutter Feishu Chat',
       );
       feishuChatViews.value = <int>{...feishuChatViews.value, viewId};
-    } on QFlutterWindowException catch (error) {
+    } on QFlutterException catch (error) {
       _showError(error);
     }
   }
 
   Future<void> _openAudioSpectrumWindow() async {
     try {
-      final viewId = await QFlutterWindow.openWindow(
+      final viewId = await QFlutter.window.openWindow(
         width: 1200,
         height: 800,
         title: 'QFlutter Audio Spectrum',
       );
       audioSpectrumViews.value = <int>{...audioSpectrumViews.value, viewId};
-    } on QFlutterWindowException catch (error) {
+    } on QFlutterException catch (error) {
       _showError(error);
     }
   }
 
   Future<void> _openVideoPlayerWindow() async {
     try {
-      final viewId = await QFlutterWindow.openWindow(
+      final viewId = await QFlutter.window.openWindow(
         width: 1200,
         height: 800,
         title: 'QFlutter Video Player',
       );
       videoViews.value = <int>{...videoViews.value, viewId};
-    } on QFlutterWindowException catch (error) {
+    } on QFlutterException catch (error) {
+      _showError(error);
+    }
+  }
+
+  Future<void> _centerWindow() async {
+    try {
+      await QFlutter.window.center(viewId: _viewId);
+    } on QFlutterException catch (error) {
       _showError(error);
     }
   }
 
   Future<void> _closeWindow() async {
     try {
-      await QFlutterWindow.closeWindow(_viewId);
-    } on QFlutterWindowException catch (error) {
+      await QFlutter.window.closeWindow(_viewId);
+    } on QFlutterException catch (error) {
       _showError(error);
     }
   }
 
-  void _showError(QFlutterWindowException error) {
+  void _showError(QFlutterException error) {
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
@@ -534,7 +542,7 @@ class _MyHomePageState extends State<MyHomePage> {
               child: const Text('1280 × 800'),
             ),
             OutlinedButton(
-              onPressed: () => QFlutterWindow.center(viewId: _viewId),
+              onPressed: _centerWindow,
               child: const Text('居中 Center'),
             ),
             if (!isImplicit)

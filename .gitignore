@@ -16,6 +16,12 @@ compile_commands.json
 *.user.*
 .autotools/
 
+# --- Flutter plugin packages ------------------------------------------------
+plugins/*/.dart_tool/
+plugins/*/build/
+plugins/*/pubspec.lock
+plugins/*/.flutter-plugins*
+
 # --- Flutter app ------------------------------------------------------------
 # flutter_app has its own .gitignore; these cover the common generated files.
 flutter_app/.dart_tool/

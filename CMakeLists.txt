@@ -136,6 +136,7 @@ add_executable(qflutter
   src/TextureManager.cpp
   src/plugins/AppLifecycle.cpp
   src/plugins/AudioPlugin.cpp
+  src/plugins/ClipboardPlugin.cpp
   src/plugins/CodecTestPlugin.cpp
   src/plugins/FlutterJSONMethodCodec.cpp
   src/plugins/FlutterMethodCodec.cpp
@@ -173,6 +174,7 @@ add_executable(qflutter
   include/QtWindow.h
   include/plugins/AppLifecycle.h
   include/plugins/AudioPlugin.h
+  include/plugins/ClipboardPlugin.h
   include/plugins/CodecTestPlugin.h
   include/plugins/FlutterPlugin.h
   include/plugins/FlutterJSONMethodCodec.h
@@ -436,6 +438,23 @@ if(BUILD_TESTING)
   target_link_libraries(qflutter_video_tests PRIVATE Qt6::Core Qt6::Gui Qt6::Multimedia)
   add_test(NAME video_tests COMMAND qflutter_video_tests)
   set_tests_properties(video_tests PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+  )
+
+  add_executable(qflutter_clipboard_tests
+    tests/clipboard_tests.cpp
+    src/plugins/ClipboardPlugin.cpp
+    src/plugins/FlutterMethodCodec.cpp
+    src/plugins/FlutterPlugin.cpp
+    src/plugins/StandardMessageCodec.cpp
+    src/log/log.cpp
+  )
+  target_include_directories(qflutter_clipboard_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+  )
+  target_link_libraries(qflutter_clipboard_tests PRIVATE Qt6::Core Qt6::Gui)
+  add_test(NAME clipboard_tests COMMAND qflutter_clipboard_tests)
+  set_tests_properties(clipboard_tests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
   )
 endif()

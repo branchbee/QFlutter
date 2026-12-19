@@ -1,85 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qflutter_window/qflutter_window.dart';
-
-/// Native telemetry reported by the host `qflutter/texture` plugin for one
-/// external texture.
-class TextureInfo {
-  const TextureInfo({
-    required this.textureId,
-    required this.width,
-    required this.height,
-    required this.fps,
-    required this.playing,
-    required this.nativeFrames,
-    required this.framesSubmitted,
-    required this.framesUploaded,
-    required this.glReady,
-    required this.elapsedSeconds,
-  });
-
-  final int textureId;
-  final int width;
-  final int height;
-  final int fps;
-  final bool playing;
-
-  /// Frames painted natively by QPainter.
-  final int nativeFrames;
-
-  /// Frames handed to `TextureManager::updateTexture()` (marked available).
-  final int framesSubmitted;
-
-  /// Frames actually uploaded into the GL texture on the raster thread.
-  final int framesUploaded;
-
-  /// Whether the raster thread has created the GL texture.
-  final bool glReady;
-  final double elapsedSeconds;
-
-  factory TextureInfo.fromMap(Map<Object?, Object?> map) {
-    int asInt(Object? value, [int fallback = 0]) {
-      if (value is int) return value;
-      if (value is num) return value.toInt();
-      return fallback;
-    }
-
-    double asDouble(Object? value, [double fallback = 0]) {
-      if (value is num) return value.toDouble();
-      return fallback;
-    }
-
-    return TextureInfo(
-      textureId: asInt(map['textureId'], -1),
-      width: asInt(map['width']),
-      height: asInt(map['height']),
-      fps: asInt(map['fps']),
-      playing: map['playing'] == true,
-      nativeFrames: asInt(map['nativeFrames']),
-      framesSubmitted: asInt(map['framesSubmitted']),
-      framesUploaded: asInt(map['framesUploaded']),
-      glReady: map['glReady'] == true,
-      elapsedSeconds: asDouble(map['elapsedSeconds']),
-    );
-  }
-
-  TextureInfo copyWith({bool? playing}) {
-    return TextureInfo(
-      textureId: textureId,
-      width: width,
-      height: height,
-      fps: fps,
-      playing: playing ?? this.playing,
-      nativeFrames: nativeFrames,
-      framesSubmitted: framesSubmitted,
-      framesUploaded: framesUploaded,
-      glReady: glReady,
-      elapsedSeconds: elapsedSeconds,
-    );
-  }
-}
+import 'package:qflutter/qflutter.dart';
 
 /// Diagnostic page for QFlutter's external-texture pipeline.
 ///
@@ -99,7 +21,6 @@ class TextureTestPage extends StatefulWidget {
 }
 
 class _TextureTestPageState extends State<TextureTestPage> {
-  static const MethodChannel _channel = MethodChannel('qflutter/texture');
   static const List<int> _sizes = <int>[192, 256, 320];
   static const List<int> _fpsChoices = <int>[15, 30, 60];
 
@@ -125,17 +46,13 @@ class _TextureTestPageState extends State<TextureTestPage> {
     _generation++;
     _stopPolling();
     final int? id = _textureId;
-    if (id != null) {
-      unawaited(_safeInvoke('destroyTexture', <String, Object?>{
-        'textureId': id,
-      }));
-    }
+    if (id != null) unawaited(_destroyQuietly(id));
     super.dispose();
   }
 
-  Future<void> _safeInvoke(String method, [Map<String, Object?>? args]) async {
+  Future<void> _destroyQuietly(int textureId) async {
     try {
-      await _channel.invokeMethod<Object?>(method, args);
+      await QFlutter.texture.destroyTexture(textureId);
     } catch (_) {
       // The host window/engine may already be gone while disposing.
     }
@@ -167,36 +84,21 @@ class _TextureTestPageState extends State<TextureTestPage> {
       });
     }
     if (oldId != null) {
-      await _safeInvoke('destroyTexture', <String, Object?>{
-        'textureId': oldId,
-      });
+      await _destroyQuietly(oldId);
       if (!mounted || gen != _generation) return;
     }
     try {
-      final Object? raw = await _channel.invokeMethod<Object?>(
-        'createTexture',
-        <String, Object?>{
-          'width': _width,
-          'height': _height,
-          'fps': _fps,
-          'playing': true,
-        },
+      final TextureInfo info = await QFlutter.texture.createTexture(
+        width: _width,
+        height: _height,
+        fps: _fps,
+        playing: true,
       );
       if (!mounted || gen != _generation) {
         // A newer create/destroy superseded us; release the orphaned texture.
-        if (raw is Map) {
-          final Object? staleId = raw['textureId'];
-          if (staleId is num) {
-            unawaited(_safeInvoke('destroyTexture', <String, Object?>{
-              'textureId': staleId.toInt(),
-            }));
-          }
-        }
+        unawaited(_destroyQuietly(info.textureId));
         return;
       }
-      final TextureInfo info = TextureInfo.fromMap(
-        (raw as Map).cast<Object?, Object?>(),
-      );
       setState(() {
         _info = info;
         _textureId = info.textureId;
@@ -217,12 +119,8 @@ class _TextureTestPageState extends State<TextureTestPage> {
     final int? id = _textureId;
     if (id == null) return;
     try {
-      final Object? raw = await _channel.invokeMethod<Object?>(
-        'getInfo',
-        <String, Object?>{'textureId': id},
-      );
-      if (!mounted || _textureId != id || raw is! Map) return;
-      final TextureInfo info = TextureInfo.fromMap(raw.cast<Object?, Object?>());
+      final TextureInfo info = await QFlutter.texture.getInfo(id);
+      if (!mounted || _textureId != id) return;
       setState(() => _info = info);
     } catch (_) {
       // Texture is being recreated or the host is shutting down.
@@ -234,12 +132,12 @@ class _TextureTestPageState extends State<TextureTestPage> {
     if (info == null || _busy) return;
     final bool target = !info.playing;
     try {
-      await _channel.invokeMethod<Object?>(
-        'setPlaying',
-        <String, Object?>{'textureId': info.textureId, 'playing': target},
+      final bool applied = await QFlutter.texture.setPlaying(
+        info.textureId,
+        target,
       );
       if (!mounted) return;
-      setState(() => _info = _info?.copyWith(playing: target));
+      setState(() => _info = _info?.copyWith(playing: applied));
       unawaited(_pollOnce());
     } catch (error) {
       if (!mounted) return;
@@ -263,8 +161,8 @@ class _TextureTestPageState extends State<TextureTestPage> {
 
   Future<void> _closeWindow() async {
     try {
-      await QFlutterWindow.closeWindow(widget.viewId);
-    } on QFlutterWindowException catch (error) {
+      await QFlutter.window.closeWindow(widget.viewId);
+    } on QFlutterException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,

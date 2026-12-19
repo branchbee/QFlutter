@@ -1,0 +1,22 @@
+name: qflutter
+description: Unified Dart API for all QFlutter host plugins (window, audio, video, texture, web texture, mouse cursor, lifecycle, settings, text input, codec).
+version: 0.1.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.14.3
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      windows:
+        dartPluginClass: QFlutter

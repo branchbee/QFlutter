@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qflutter_window/qflutter_window.dart';
+import 'package:qflutter/qflutter.dart';
 
 /// Echo channel using StandardMessageCodec (served by CodecTestPlugin).
 const String kStandardCodecChannel = 'qflutter/codec/standard';
@@ -44,14 +44,6 @@ class _CodecResult {
 }
 
 class _CodecTestPageState extends State<CodecTestPage> {
-  static const BasicMessageChannel<Object?> _standardChannel =
-      BasicMessageChannel<Object?>(
-        kStandardCodecChannel,
-        StandardMessageCodec(),
-      );
-  static const BasicMessageChannel<Object?> _jsonChannel =
-      BasicMessageChannel<Object?>(kJsonCodecChannel, JSONMessageCodec());
-
   bool _running = true;
   _CodecResult? _standardResult;
   _CodecResult? _jsonResult;
@@ -63,8 +55,8 @@ class _CodecTestPageState extends State<CodecTestPage> {
   }
 
   Future<void> _execute() async {
-    final standard = await _runCodec(_standardChannel, _standardCases());
-    final json = await _runCodec(_jsonChannel, _jsonCases());
+    final standard = await _runCodec(QFlutter.codec.echoStandard, _standardCases());
+    final json = await _runCodec(QFlutter.codec.echoJson, _jsonCases());
     if (!mounted) return;
     setState(() {
       _standardResult = standard;
@@ -83,14 +75,14 @@ class _CodecTestPageState extends State<CodecTestPage> {
   }
 
   Future<_CodecResult> _runCodec(
-    BasicMessageChannel<Object?> channel,
+    Future<Object?> Function(Object? value) send,
     List<_CodecCase> cases,
   ) async {
     final stopwatch = Stopwatch()..start();
     final failures = <String>[];
     for (final testCase in cases) {
       try {
-        final reply = await channel.send(testCase.value);
+        final reply = await send(testCase.value);
         if (!deepEquals(testCase.value, reply)) {
           failures.add(
             '${testCase.name}: expected ${_describe(testCase.value)}, '
@@ -111,8 +103,8 @@ class _CodecTestPageState extends State<CodecTestPage> {
 
   Future<void> _closeWindow() async {
     try {
-      await QFlutterWindow.closeWindow(widget.viewId);
-    } on QFlutterWindowException {
+      await QFlutter.window.closeWindow(widget.viewId);
+    } on QFlutterException {
       // Ignore: the window may already be closing.
     }
   }

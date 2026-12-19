@@ -1,5 +1,7 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
-import 'package:qflutter_window/qflutter_window.dart';
+import 'package:qflutter/qflutter.dart';
 
 /// Diagnostic / test page for the host `flutter/lifecycle` and
 /// `flutter/settings` plugins.
@@ -19,29 +21,41 @@ class SystemTestPage extends StatefulWidget {
   State<SystemTestPage> createState() => _SystemTestPageState();
 }
 
-class _SystemTestPageState extends State<SystemTestPage>
-    with WidgetsBindingObserver {
+class _SystemTestPageState extends State<SystemTestPage> {
   static const int _maxHistory = 8;
 
   AppLifecycleState? _lifecycleState;
   final List<AppLifecycleState> _history = <AppLifecycleState>[];
+  SettingsData _settings = const SettingsData(
+    alwaysUse24HourFormat: false,
+    textScaleFactor: 1.0,
+    platformBrightness: Brightness.light,
+  );
+  StreamSubscription<AppLifecycleState>? _lifecycleSubscription;
+  StreamSubscription<SettingsData>? _settingsSubscription;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _lifecycleState = WidgetsBinding.instance.lifecycleState;
+    final LifecycleApi lifecycle = QFlutter.lifecycle;
+    final SettingsApi settings = QFlutter.settings;
+    _lifecycleState = lifecycle.current;
     if (_lifecycleState != null) _history.add(_lifecycleState!);
+    _settings = settings.current;
+    _lifecycleSubscription = lifecycle.states.listen(_onLifecycleState);
+    _settingsSubscription = settings.changes.listen((SettingsData data) {
+      if (mounted) setState(() => _settings = data);
+    });
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    _lifecycleSubscription?.cancel();
+    _settingsSubscription?.cancel();
     super.dispose();
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
+  void _onLifecycleState(AppLifecycleState state) {
     if (!mounted) return;
     setState(() {
       _lifecycleState = state;
@@ -50,26 +64,17 @@ class _SystemTestPageState extends State<SystemTestPage>
     });
   }
 
-  @override
-  void didChangePlatformBrightness() {
-    if (mounted) setState(() {});
-  }
-
-  @override
-  void didChangeTextScaleFactor() {
-    if (mounted) setState(() {});
-  }
-
   void _refresh() {
     setState(() {
-      _lifecycleState = WidgetsBinding.instance.lifecycleState;
+      _lifecycleState = QFlutter.lifecycle.current;
+      _settings = QFlutter.settings.current;
     });
   }
 
   Future<void> _closeWindow() async {
     try {
-      await QFlutterWindow.closeWindow(widget.viewId);
-    } on QFlutterWindowException {
+      await QFlutter.window.closeWindow(widget.viewId);
+    } on QFlutterException {
       // The implicit (main) view cannot be closed; ignore.
     }
   }
@@ -98,10 +103,9 @@ class _SystemTestPageState extends State<SystemTestPage>
   }
 
   Widget _buildPage(BuildContext context) {
-    final dispatcher = WidgetsBinding.instance.platformDispatcher;
-    final brightness = dispatcher.platformBrightness;
-    final textScale = MediaQuery.textScalerOf(context).scale(10) / 10.0;
-    final use24Hour = dispatcher.alwaysUse24HourFormat;
+    final Brightness brightness = _settings.platformBrightness;
+    final double textScale = _settings.textScaleFactor;
+    final bool use24Hour = _settings.alwaysUse24HourFormat;
     final lifecycle = _lifecycleState?.name ?? 'unknown';
     final history = _history.isEmpty
         ? '-'

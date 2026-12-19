@@ -208,6 +208,13 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "1.9.1"
+  qflutter:
+    dependency: "direct main"
+    description:
+      path: "../plugins/qflutter"
+      relative: true
+    source: path
+    version: "0.1.0"
   qflutter_window:
     dependency: "direct main"
     description:

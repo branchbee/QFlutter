@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:qflutter_window/qflutter_window.dart';
+import 'package:qflutter/qflutter.dart';
 
 /// Secondary-window test page for the host keyboard / text input (IME) plugin:
 /// single-line, multi-line and password fields plus a live view of the
@@ -67,9 +67,36 @@ class _InputTestPageState extends State<InputTestPage> {
 
   Future<void> _closeWindow() async {
     try {
-      await QFlutterWindow.closeWindow(widget.viewId);
-    } on QFlutterWindowException catch (error) {
+      await QFlutter.window.closeWindow(widget.viewId);
+    } on QFlutterException catch (error) {
       _record('closeWindow 失败: $error');
+    }
+  }
+
+  Future<void> _copyToClipboard() async {
+    try {
+      await QFlutter.clipboard.setText(_single.text);
+      _record('clipboard.setText("${_escape(_single.text)}")');
+    } on QFlutterException catch (error) {
+      _record('clipboard.setText 失败: $error');
+    }
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    try {
+      final String text = await QFlutter.clipboard.getText();
+      if (!mounted) return;
+      if (text.isEmpty) {
+        _record('clipboard.getText → 空');
+        return;
+      }
+      _multi.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      _record('clipboard.getText → "${_escape(text)}"');
+    } on QFlutterException catch (error) {
+      _record('clipboard.getText 失败: $error');
     }
   }
 
@@ -236,13 +263,30 @@ class _InputTestPageState extends State<InputTestPage> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: OutlinedButton.icon(
-                      onPressed: _closeWindow,
-                      icon: const Icon(Icons.close),
-                      label: const Text('关闭窗口 / Close Window'),
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey<String>('clipboard-copy'),
+                        onPressed: _copyToClipboard,
+                        icon: const Icon(Icons.copy_rounded),
+                        label: const Text('复制单行 / Copy'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const ValueKey<String>('clipboard-paste'),
+                        onPressed: _pasteFromClipboard,
+                        icon: const Icon(Icons.paste_rounded),
+                        label: const Text('粘贴到多行 / Paste'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const ValueKey<String>('close-window'),
+                        onPressed: _closeWindow,
+                        icon: const Icon(Icons.close),
+                        label: const Text('关闭窗口 / Close Window'),
+                      ),
+                    ],
                   ),
                 ],
               ),

@@ -1,90 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qflutter_window/qflutter_window.dart';
-
-/// Native telemetry reported by the host `qflutter/webtexture` plugin for one
-/// WebView2-backed external texture.
-class WebTextureInfo {
-  const WebTextureInfo({
-    required this.textureId,
-    required this.width,
-    required this.height,
-    required this.ready,
-    required this.error,
-    required this.errorDetail,
-    required this.browserVersion,
-    required this.sandboxFallback,
-    required this.pixelFormat,
-    required this.poolFrames,
-    required this.framesSubmitted,
-    required this.framesUploaded,
-    required this.glReady,
-    required this.lastReadbackUs,
-    required this.averageReadbackUs,
-    required this.fps,
-  });
-
-  final int textureId;
-  final int width;
-  final int height;
-
-  /// True once the first navigation completed and frames are being submitted.
-  final bool ready;
-  final String error;
-  final String errorDetail;
-  final String browserVersion;
-
-  /// True when the sandboxed renderer failed to start and the host recreated
-  /// the WebView2 environment once with `--no-sandbox`.
-  final bool sandboxFallback;
-
-  /// `RGBA8`, `BGRA8` or empty before capture starts.
-  final String pixelFormat;
-  final int poolFrames;
-  final int framesSubmitted;
-  final int framesUploaded;
-  final bool glReady;
-  final int lastReadbackUs;
-  final double averageReadbackUs;
-  final double fps;
-
-  factory WebTextureInfo.fromMap(Map<Object?, Object?> map) {
-    int asInt(Object? value, [int fallback = 0]) {
-      if (value is int) return value;
-      if (value is num) return value.toInt();
-      return fallback;
-    }
-
-    double asDouble(Object? value, [double fallback = 0]) {
-      if (value is num) return value.toDouble();
-      return fallback;
-    }
-
-    String asString(Object? value) => value is String ? value : '';
-
-    return WebTextureInfo(
-      textureId: asInt(map['textureId'], -1),
-      width: asInt(map['width']),
-      height: asInt(map['height']),
-      ready: map['ready'] == true,
-      error: asString(map['error']),
-      errorDetail: asString(map['errorDetail']),
-      browserVersion: asString(map['browserVersion']),
-      sandboxFallback: map['sandboxFallback'] == true,
-      pixelFormat: asString(map['pixelFormat']),
-      poolFrames: asInt(map['poolFrames']),
-      framesSubmitted: asInt(map['framesSubmitted']),
-      framesUploaded: asInt(map['framesUploaded']),
-      glReady: map['glReady'] == true,
-      lastReadbackUs: asInt(map['lastReadbackUs']),
-      averageReadbackUs: asDouble(map['averageReadbackUs']),
-      fps: asDouble(map['fps']),
-    );
-  }
-}
+import 'package:qflutter/qflutter.dart';
 
 /// Homepage loaded by default when the WebView texture is created.
 const String kWebViewHomeUrl = 'https://cn.bing.com/';
@@ -207,7 +125,6 @@ class WebViewTexturePage extends StatefulWidget {
 }
 
 class _WebViewTexturePageState extends State<WebViewTexturePage> {
-  static const MethodChannel _channel = MethodChannel('qflutter/webtexture');
   static const List<Size> _sizes = <Size>[
     Size(960, 540),
     Size(1280, 720),
@@ -241,17 +158,13 @@ class _WebViewTexturePageState extends State<WebViewTexturePage> {
     _stopPolling();
     _urlController.dispose();
     final int? id = _textureId;
-    if (id != null) {
-      unawaited(_safeInvoke('destroyWebTexture', <String, Object?>{
-        'textureId': id,
-      }));
-    }
+    if (id != null) unawaited(_destroyQuietly(id));
     super.dispose();
   }
 
-  Future<void> _safeInvoke(String method, [Map<String, Object?>? args]) async {
+  Future<void> _destroyQuietly(int textureId) async {
     try {
-      await _channel.invokeMethod<Object?>(method, args);
+      await QFlutter.webTexture.destroyWebTexture(textureId);
     } catch (_) {
       // The host window/engine may already be gone while disposing.
     }
@@ -283,36 +196,22 @@ class _WebViewTexturePageState extends State<WebViewTexturePage> {
       });
     }
     if (oldId != null) {
-      await _safeInvoke('destroyWebTexture', <String, Object?>{
-        'textureId': oldId,
-      });
+      await _destroyQuietly(oldId);
       if (!mounted || gen != _generation) return;
     }
     try {
-      final Object? raw = await _channel.invokeMethod<Object?>(
-        'createWebTexture',
-        <String, Object?>{
-          'width': _width,
-          'height': _height,
-          'url': kWebViewHomeUrl,
-        },
+      final WebTextureInfo info = await QFlutter.webTexture.createWebTexture(
+        width: _width,
+        height: _height,
+        url: kWebViewHomeUrl,
       );
       if (!mounted || gen != _generation) {
         // A newer create/destroy superseded us; release the orphaned texture.
-        if (raw is Map) {
-          final Object? staleId = raw['textureId'];
-          if (staleId is num) {
-            unawaited(_safeInvoke('destroyWebTexture', <String, Object?>{
-              'textureId': staleId.toInt(),
-            }));
-          }
-        }
+        unawaited(_destroyQuietly(info.textureId));
         return;
       }
-      final Map<Object?, Object?> map = (raw as Map).cast<Object?, Object?>();
-      final int id = (map['textureId'] as num).toInt();
       setState(() {
-        _textureId = id;
+        _textureId = info.textureId;
         _busy = false;
         _error = null;
       });
@@ -332,14 +231,8 @@ class _WebViewTexturePageState extends State<WebViewTexturePage> {
     final int? id = _textureId;
     if (id == null) return;
     try {
-      final Object? raw = await _channel.invokeMethod<Object?>(
-        'getInfo',
-        <String, Object?>{'textureId': id},
-      );
-      if (!mounted || _textureId != id || raw is! Map) return;
-      final WebTextureInfo info = WebTextureInfo.fromMap(
-        raw.cast<Object?, Object?>(),
-      );
+      final WebTextureInfo info = await QFlutter.webTexture.getInfo(id);
+      if (!mounted || _textureId != id) return;
       setState(() => _info = info);
     } catch (_) {
       // Texture is being recreated or the host is shutting down.
@@ -351,13 +244,10 @@ class _WebViewTexturePageState extends State<WebViewTexturePage> {
     final String url = _urlController.text.trim();
     if (id == null || url.isEmpty) return;
     try {
-      await _channel.invokeMethod<Object?>(
-        'loadUrl',
-        <String, Object?>{'textureId': id, 'url': url},
-      );
+      await QFlutter.webTexture.loadUrl(id, url);
       if (!mounted) return;
       setState(() {
-        _info = _info == null ? null : _withReady(_info!, false);
+        _info = _info?.copyWith(ready: false);
       });
       await _pollOnce();
     } catch (error) {
@@ -369,39 +259,15 @@ class _WebViewTexturePageState extends State<WebViewTexturePage> {
     final int? id = _textureId;
     if (id == null) return;
     try {
-      await _channel.invokeMethod<Object?>(
-        'loadHtml',
-        <String, Object?>{'textureId': id, 'html': kWebViewDemoHtml},
-      );
+      await QFlutter.webTexture.loadHtml(id, kWebViewDemoHtml);
       if (!mounted) return;
       setState(() {
-        _info = _info == null ? null : _withReady(_info!, false);
+        _info = _info?.copyWith(ready: false);
       });
       await _pollOnce();
     } catch (error) {
       _showSnack('加载失败 / Load failed: $error');
     }
-  }
-
-  WebTextureInfo _withReady(WebTextureInfo info, bool ready) {
-    return WebTextureInfo(
-      textureId: info.textureId,
-      width: info.width,
-      height: info.height,
-      ready: ready,
-      error: info.error,
-      errorDetail: info.errorDetail,
-      browserVersion: info.browserVersion,
-      sandboxFallback: info.sandboxFallback,
-      pixelFormat: info.pixelFormat,
-      poolFrames: info.poolFrames,
-      framesSubmitted: info.framesSubmitted,
-      framesUploaded: info.framesUploaded,
-      glReady: info.glReady,
-      lastReadbackUs: info.lastReadbackUs,
-      averageReadbackUs: info.averageReadbackUs,
-      fps: info.fps,
-    );
   }
 
   Future<void> _applySize(Size size) async {
@@ -434,28 +300,26 @@ class _WebViewTexturePageState extends State<WebViewTexturePage> {
     return Offset(x, y);
   }
 
-  void _sendMouse(String kind, Offset local, Size displaySize,
+  void _sendMouse(WebMouseKind kind, Offset local, Size displaySize,
       {int wheel = 0}) {
     final int? id = _textureId;
     if (id == null) return;
     final Offset p = _toTexturePixels(local, displaySize);
-    unawaited(_safeInvoke('sendMouse', <String, Object?>{
-      'textureId': id,
-      'kind': kind,
-      'x': p.dx,
-      'y': p.dy,
-      if (wheel != 0) 'wheel': wheel,
-    }));
+    unawaited(
+      QFlutter.webTexture
+          .sendMouse(id, kind, p.dx, p.dy, wheel: wheel)
+          .catchError((Object _) {}),
+    );
   }
 
-  String? _kindForPointerButton(int button, {required bool down}) {
+  WebMouseKind? _kindForPointerButton(int button, {required bool down}) {
     switch (button) {
       case kPrimaryButton:
-        return down ? 'leftDown' : 'leftUp';
+        return down ? WebMouseKind.leftDown : WebMouseKind.leftUp;
       case kSecondaryButton:
-        return down ? 'rightDown' : 'rightUp';
+        return down ? WebMouseKind.rightDown : WebMouseKind.rightUp;
       case kMiddleMouseButton:
-        return down ? 'middleDown' : 'middleUp';
+        return down ? WebMouseKind.middleDown : WebMouseKind.middleUp;
       default:
         return null;
     }
@@ -463,8 +327,8 @@ class _WebViewTexturePageState extends State<WebViewTexturePage> {
 
   Future<void> _closeWindow() async {
     try {
-      await QFlutterWindow.closeWindow(widget.viewId);
-    } on QFlutterWindowException catch (error) {
+      await QFlutter.window.closeWindow(widget.viewId);
+    } on QFlutterException catch (error) {
       _showSnack(error.toString());
     }
   }
@@ -653,8 +517,8 @@ class _WebViewTexturePageState extends State<WebViewTexturePage> {
               key: const ValueKey<String>('webviewSurface'),
               behavior: HitTestBehavior.opaque,
               onPointerDown: (PointerDownEvent event) {
-                _sendMouse('move', event.localPosition, displaySize);
-                final String? kind = _kindForPointerButton(
+                _sendMouse(WebMouseKind.move, event.localPosition, displaySize);
+                final WebMouseKind? kind = _kindForPointerButton(
                   event.buttons,
                   down: true,
                 );
@@ -668,7 +532,7 @@ class _WebViewTexturePageState extends State<WebViewTexturePage> {
                     ? event.buttons
                     : _pressedButtons;
                 _pressedButtons = 0;
-                final String? kind = _kindForPointerButton(
+                final WebMouseKind? kind = _kindForPointerButton(
                   buttons,
                   down: false,
                 );
@@ -679,7 +543,7 @@ class _WebViewTexturePageState extends State<WebViewTexturePage> {
               onPointerCancel: (PointerCancelEvent event) {
                 final int buttons = _pressedButtons;
                 _pressedButtons = 0;
-                final String? kind = _kindForPointerButton(
+                final WebMouseKind? kind = _kindForPointerButton(
                   buttons,
                   down: false,
                 );
@@ -688,17 +552,17 @@ class _WebViewTexturePageState extends State<WebViewTexturePage> {
                 }
               },
               onPointerMove: (PointerMoveEvent event) {
-                _sendMouse('move', event.localPosition, displaySize);
+                _sendMouse(WebMouseKind.move, event.localPosition, displaySize);
               },
               onPointerHover: (PointerHoverEvent event) {
-                _sendMouse('move', event.localPosition, displaySize);
+                _sendMouse(WebMouseKind.move, event.localPosition, displaySize);
               },
               onPointerSignal: (PointerSignalEvent event) {
                 if (event is PointerScrollEvent) {
                   final double dy = event.scrollDelta.dy;
                   if (dy != 0) {
                     _sendMouse(
-                      'wheel',
+                      WebMouseKind.wheel,
                       event.localPosition,
                       displaySize,
                       wheel: dy > 0 ? -120 : 120,
@@ -708,7 +572,7 @@ class _WebViewTexturePageState extends State<WebViewTexturePage> {
               },
               child: MouseRegion(
                 onExit: (PointerExitEvent event) {
-                  _sendMouse('leave', event.localPosition, displaySize);
+                  _sendMouse(WebMouseKind.leave, event.localPosition, displaySize);
                 },
                 child: content,
               ),

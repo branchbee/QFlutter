@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qflutter/qflutter.dart';
 
 import 'package:flutter_app/video_player_page.dart';
 
@@ -174,7 +175,7 @@ void main() {
         muted: true,
         rate: 1.5,
       ));
-      expect(state.state, 'playing');
+      expect(state.state, MediaState.playing);
       expect(state.videoId, 7);
       expect(state.title, 'demo');
       expect(state.videoWidth, 1280);
@@ -199,7 +200,7 @@ void main() {
       expect(plain.displayAspectRatio, isNot(closeTo(0.5, 0.01)));
 
       final VideoState fallback = VideoState.fromMap(const <Object?, Object?>{});
-      expect(fallback.state, 'stopped');
+      expect(fallback.state, MediaState.stopped);
       expect(fallback.videoId, 0);
       expect(fallback.volume, 0.8);
       expect(fallback.rate, 1.0);
@@ -312,7 +313,7 @@ void main() {
       final Map<Object?, Object?> seekArgs =
           (_lastCall('seek').arguments as Map).cast<Object?, Object?>();
       expect(seekArgs['videoId'], 7);
-      final int target = seekArgs['positionMs'] as int;
+      final int target = (seekArgs['positionMs'] as num).toInt();
       expect(target, greaterThan(3000));
       expect(target, lessThan(7000));
 

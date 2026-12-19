@@ -1,249 +1,29 @@
-import 'package:flutter/services.dart';
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:qflutter/qflutter.dart';
 
 import 'audio_spectrum_page.dart' show formatAudioTime;
 
-/// MethodChannel shared with the host `VideoPlugin` (`qflutter/video`).
+/// MethodChannel name served by the host `VideoPlugin` (`qflutter/video`).
 const String kVideoChannel = 'qflutter/video';
 const int kVideoDefaultWidth = 1280;
 const int kVideoDefaultHeight = 720;
 
-int _asInt(Object? value, [int fallback = 0]) {
-  if (value is int) return value;
-  if (value is num) return value.round();
-  return fallback;
-}
-
-double _asDouble(Object? value, [double fallback = 0]) {
-  if (value is num) return value.toDouble();
-  return fallback;
-}
-
-bool _asBool(Object? value, [bool fallback = false]) =>
-    value is bool ? value : fallback;
-
-String _asString(Object? value, [String fallback = '']) =>
-    value is String ? value : fallback;
-
-Map<Object?, Object?> _asMap(Object? value) =>
-    value is Map ? value.cast<Object?, Object?>() : <Object?, Object?>{};
-
-/// Immutable snapshot of the host `onVideoState` / `getInfo` map.
-class VideoState {
-  const VideoState({
-    this.state = 'stopped',
-    this.videoId = 0,
-    this.title = '',
-    this.artist = '',
-    this.album = '',
-    this.path = '',
-    this.durationMs = 0,
-    this.positionMs = 0,
-    this.volume = 0.8,
-    this.loop = false,
-    this.muted = false,
-    this.rate = 1.0,
-    this.hasVideo = false,
-    this.hasFrame = false,
-    this.videoWidth = 0,
-    this.videoHeight = 0,
-    this.rotation = 0,
-    this.streamFrameRate = 0,
-    this.pixelFormat = '',
-    this.backend = '',
-    this.framesDelivered = 0,
-    this.framesPublished = 0,
-    this.framesSkippedDuplicate = 0,
-    this.framesDropped = 0,
-    this.framesUploaded = 0,
-    this.glReady = false,
-    this.convertMicrosAvg = 0,
-    this.convertMicrosMax = 0,
-    this.error = '',
-  });
-
-  factory VideoState.initial() => const VideoState();
-
-  factory VideoState.fromMap(Map<Object?, Object?> map) {
-    return VideoState(
-      state: _asString(map['state'], 'stopped'),
-      videoId: _asInt(map['videoId']),
-      title: _asString(map['title']),
-      artist: _asString(map['artist']),
-      album: _asString(map['album']),
-      path: _asString(map['path']),
-      durationMs: _asInt(map['durationMs']),
-      positionMs: _asInt(map['positionMs']),
-      volume: _asDouble(map['volume'], 0.8).clamp(0.0, 1.0),
-      loop: _asBool(map['loop']),
-      muted: _asBool(map['muted']),
-      rate: _asDouble(map['rate'], 1.0).clamp(0.25, 4.0),
-      hasVideo: _asBool(map['hasVideo']),
-      hasFrame: _asBool(map['hasFrame']),
-      videoWidth: _asInt(map['videoWidth']),
-      videoHeight: _asInt(map['videoHeight']),
-      rotation: _asInt(map['rotation']),
-      streamFrameRate: _asDouble(map['streamFrameRate']),
-      pixelFormat: _asString(map['pixelFormat']),
-      backend: _asString(map['backend']),
-      framesDelivered: _asInt(map['framesDelivered']),
-      framesPublished: _asInt(map['framesPublished']),
-      framesSkippedDuplicate: _asInt(map['framesSkippedDuplicate']),
-      framesDropped: _asInt(map['framesDropped']),
-      framesUploaded: _asInt(map['framesUploaded']),
-      glReady: _asBool(map['glReady']),
-      convertMicrosAvg: _asInt(map['convertMicrosAvg']),
-      convertMicrosMax: _asInt(map['convertMicrosMax']),
-      error: _asString(map['error']),
-    );
-  }
-
-  final String state;
-  final int videoId;
-  final String title;
-  final String artist;
-  final String album;
-  final String path;
-  final int durationMs;
-  final int positionMs;
-  final double volume;
-  final bool loop;
-  final bool muted;
-  final double rate;
-  final bool hasVideo;
-  final bool hasFrame;
-  final int videoWidth;
-  final int videoHeight;
-  final int rotation;
-  final double streamFrameRate;
-  final String pixelFormat;
-  final String backend;
-  final int framesDelivered;
-  final int framesPublished;
-  final int framesSkippedDuplicate;
-  final int framesDropped;
-  final int framesUploaded;
-  final bool glReady;
-  final int convertMicrosAvg;
-  final int convertMicrosMax;
-  final String error;
-
-  bool get isPlaying => state == 'playing';
-  bool get isPaused => state == 'paused';
-  bool get isEnded => state == 'ended';
-  bool get hasSource => path.isNotEmpty;
-
-  /// Layout aspect ratio of the *displayed* picture: the host converter emits
-  /// raw pixels and reports `rotation` in metadata, so a 90/270 degree video
-  /// swaps width and height in the layout.
-  double get displayAspectRatio {
-    if (videoWidth <= 0 || videoHeight <= 0) return 16 / 9;
-    final bool swap = rotation == 90 || rotation == 270;
-    return swap ? videoHeight / videoWidth : videoWidth / videoHeight;
-  }
-
-  VideoState copyWith({
-    String? state,
-    int? videoId,
-    String? title,
-    String? path,
-    int? positionMs,
-    double? volume,
-    bool? loop,
-    bool? muted,
-    double? rate,
-    String? error,
-  }) {
-    return VideoState(
-      state: state ?? this.state,
-      videoId: videoId ?? this.videoId,
-      title: title ?? this.title,
-      artist: artist,
-      album: album,
-      path: path ?? this.path,
-      durationMs: durationMs,
-      positionMs: positionMs ?? this.positionMs,
-      volume: volume ?? this.volume,
-      loop: loop ?? this.loop,
-      muted: muted ?? this.muted,
-      rate: rate ?? this.rate,
-      hasVideo: hasVideo,
-      hasFrame: hasFrame,
-      videoWidth: videoWidth,
-      videoHeight: videoHeight,
-      rotation: rotation,
-      streamFrameRate: streamFrameRate,
-      pixelFormat: pixelFormat,
-      backend: backend,
-      framesDelivered: framesDelivered,
-      framesPublished: framesPublished,
-      framesSkippedDuplicate: framesSkippedDuplicate,
-      framesDropped: framesDropped,
-      framesUploaded: framesUploaded,
-      glReady: glReady,
-      convertMicrosAvg: convertMicrosAvg,
-      convertMicrosMax: convertMicrosMax,
-      error: error ?? this.error,
-    );
-  }
-}
-
-class VideoCreateResult {
-  const VideoCreateResult({
-    required this.videoId,
-    required this.textureId,
-    required this.mode,
-    required this.width,
-    required this.height,
-  });
-
-  final int videoId;
-  final int textureId;
-  final String mode;
-  final int width;
-  final int height;
-}
-
-/// Routes `qflutter/video` host events to every live controller so multiple
-/// windows (each with its own [VideoController]) can coexist on one engine.
-class _VideoEventBus {
-  static final MethodChannel _channel = const MethodChannel(kVideoChannel);
-  static final Set<VideoController> _controllers = <VideoController>{};
-  static bool _installed = false;
-
-  static void register(VideoController controller) {
-    _controllers.add(controller);
-    if (_installed) return;
-    _installed = true;
-    _channel.setMethodCallHandler((MethodCall call) async {
-      if (call.method != 'onVideoState') return null;
-      final Map<Object?, Object?> map = _asMap(call.arguments);
-      for (final VideoController controller in _controllers.toList()) {
-        controller._handleVideoState(map);
-      }
-      return null;
-    });
-  }
-
-  static void unregister(VideoController controller) {
-    _controllers.remove(controller);
-  }
-}
-
-/// Dart facade over the `qflutter/video` MethodChannel.
+/// Stateful per-window facade over [QFlutter.video].
 ///
 /// Owns one host session: [create] registers the external texture,
 /// [open]/[play]/[pause]/[stop]/[seekToMs]/[setVolume]/[setMuted]/[setLoop]/
 /// [setRate] drive the host player, and [dispose] sends `destroyVideo`.
 class VideoController extends ChangeNotifier {
   VideoController({this.viewId}) {
-    _VideoEventBus.register(this);
+    _stateSub = QFlutter.video.onVideoState.listen(_handleVideoState);
   }
 
   final int? viewId;
-  final MethodChannel _channel = const MethodChannel(kVideoChannel);
 
-  VideoState _state = VideoState.initial();
+  StreamSubscription<VideoState>? _stateSub;
+  VideoState _state = const VideoState();
   int? _videoId;
   int? _textureId;
   bool _disposed = false;
@@ -256,27 +36,24 @@ class VideoController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  void _handleVideoState(Map<Object?, Object?> map) {
-    final int id = _asInt(map['videoId'], -1);
-    if (_videoId == null || id != _videoId) return;
-    _state = VideoState.fromMap(map);
+  void _handleVideoState(VideoState next) {
+    if (_videoId == null || next.videoId != _videoId) return;
+    _state = next;
     _notify();
   }
 
   int _requireVideoId() {
     final int? id = _videoId;
     if (id == null) {
-      throw PlatformException(
-        code: 'NO_SESSION',
-        message: 'Video session is not created yet.',
+      throw const QFlutterException(
+        'NO_SESSION',
+        'Video session is not created yet.',
       );
     }
     return id;
   }
 
-  Map<Object?, Object?> _mapFrom(Object? value) => _asMap(value);
-
-  Future<VideoCreateResult> create({
+  Future<VideoCreated> create({
     String mode = 'texture',
     int width = kVideoDefaultWidth,
     int height = kVideoDefaultHeight,
@@ -285,54 +62,43 @@ class VideoController extends ChangeNotifier {
     bool muted = false,
     double rate = 1.0,
   }) async {
-    final Map<Object?, Object?> res = _mapFrom(
-      await _channel.invokeMethod<Object?>('createVideo', <String, Object?>{
-        'mode': mode,
-        'width': width,
-        'height': height,
-        'loop': loop,
-        'volume': volume,
-        'muted': muted,
-        'rate': rate,
-      }),
+    final VideoCreated res = await QFlutter.video.createVideo(
+      mode: mode,
+      width: width,
+      height: height,
+      loop: loop,
+      volume: volume,
+      muted: muted,
+      rate: rate,
     );
-    final int videoId = _asInt(res['videoId']);
-    final int textureId = _asInt(res['textureId']);
-    if (videoId <= 0 || textureId <= 0) {
-      throw PlatformException(
-        code: 'CREATE_FAILED',
-        message: 'Video host returned an invalid session.',
+    if (res.videoId <= 0 || res.textureId <= 0) {
+      throw const QFlutterException(
+        'CREATE_FAILED',
+        'Video host returned an invalid session.',
       );
     }
-    _videoId = videoId;
-    _textureId = textureId;
+    _videoId = res.videoId;
+    _textureId = res.textureId;
     _state = _state.copyWith(
-      videoId: videoId,
+      videoId: res.videoId,
+      textureId: res.textureId,
+      mode: res.mode,
+      textureWidth: res.width,
+      textureHeight: res.height,
       volume: volume,
       loop: loop,
       muted: muted,
       rate: rate,
     );
     _notify();
-    return VideoCreateResult(
-      videoId: videoId,
-      textureId: textureId,
-      mode: _asString(res['mode'], mode),
-      width: _asInt(res['width'], width),
-      height: _asInt(res['height'], height),
-    );
+    return res;
   }
 
   Future<String> open(String path) async {
     final int id = _requireVideoId();
-    final Map<Object?, Object?> res = _mapFrom(
-      await _channel.invokeMethod<Object?>('open', <String, Object?>{
-        'videoId': id,
-        'path': path,
-      }),
-    );
-    final String resolved = _asString(res['path'], path);
-    final String title = _asString(res['title'], _state.title);
+    final VideoOpenResult res = await QFlutter.video.open(id, path);
+    final String resolved = res.path.isEmpty ? path : res.path;
+    final String title = res.title.isEmpty ? _state.title : res.title;
     if (_state.path.isEmpty) {
       _state = _state.copyWith(path: resolved, title: title);
       _notify();
@@ -340,112 +106,67 @@ class VideoController extends ChangeNotifier {
     return resolved;
   }
 
-  Future<void> play() async {
-    final int id = _requireVideoId();
-    await _channel.invokeMethod<Object?>('play', <String, Object?>{
-      'videoId': id,
-    });
-  }
+  Future<void> play() => QFlutter.video.play(_requireVideoId());
 
-  Future<void> pause() async {
-    final int id = _requireVideoId();
-    await _channel.invokeMethod<Object?>('pause', <String, Object?>{
-      'videoId': id,
-    });
-  }
+  Future<void> pause() => QFlutter.video.pause(_requireVideoId());
 
-  Future<void> stop() async {
-    final int id = _requireVideoId();
-    await _channel.invokeMethod<Object?>('stop', <String, Object?>{
-      'videoId': id,
-    });
-  }
+  Future<void> stop() => QFlutter.video.stop(_requireVideoId());
 
   Future<int> seekToMs(int positionMs) async {
-    final int id = _requireVideoId();
-    final Map<Object?, Object?> res = _mapFrom(
-      await _channel.invokeMethod<Object?>('seek', <String, Object?>{
-        'videoId': id,
-        'positionMs': positionMs,
-      }),
+    final int applied = await QFlutter.video.seek(
+      _requireVideoId(),
+      positionMs,
     );
-    final int applied = _asInt(res['positionMs'], positionMs);
     _state = _state.copyWith(positionMs: applied);
     _notify();
     return applied;
   }
 
   Future<double> setVolume(double volume) async {
-    final int id = _requireVideoId();
-    final Map<Object?, Object?> res = _mapFrom(
-      await _channel.invokeMethod<Object?>('setVolume', <String, Object?>{
-        'videoId': id,
-        'volume': volume,
-      }),
+    final double applied = await QFlutter.video.setVolume(
+      _requireVideoId(),
+      volume,
     );
-    final double applied = _asDouble(res['volume'], volume).clamp(0.0, 1.0);
     _state = _state.copyWith(volume: applied);
     _notify();
     return applied;
   }
 
   Future<bool> setMuted(bool muted) async {
-    final int id = _requireVideoId();
-    final Map<Object?, Object?> res = _mapFrom(
-      await _channel.invokeMethod<Object?>('setMuted', <String, Object?>{
-        'videoId': id,
-        'muted': muted,
-      }),
+    final bool applied = await QFlutter.video.setMuted(
+      _requireVideoId(),
+      muted,
     );
-    final bool applied = _asBool(res['muted'], muted);
     _state = _state.copyWith(muted: applied);
     _notify();
     return applied;
   }
 
   Future<bool> setLoop(bool enabled) async {
-    final int id = _requireVideoId();
-    final Map<Object?, Object?> res = _mapFrom(
-      await _channel.invokeMethod<Object?>('setLoop', <String, Object?>{
-        'videoId': id,
-        'enabled': enabled,
-      }),
+    final bool applied = await QFlutter.video.setLoop(
+      _requireVideoId(),
+      enabled,
     );
-    final bool applied = _asBool(res['loop'], enabled);
     _state = _state.copyWith(loop: applied);
     _notify();
     return applied;
   }
 
   Future<double> setRate(double rate) async {
-    final int id = _requireVideoId();
-    final Map<Object?, Object?> res = _mapFrom(
-      await _channel.invokeMethod<Object?>('setRate', <String, Object?>{
-        'videoId': id,
-        'rate': rate,
-      }),
+    final double applied = await QFlutter.video.setRate(
+      _requireVideoId(),
+      rate,
     );
-    final double applied = _asDouble(res['rate'], rate).clamp(0.25, 4.0);
     _state = _state.copyWith(rate: applied);
     _notify();
     return applied;
   }
 
-  Future<String> pickFile() async {
-    final Map<Object?, Object?> res = _mapFrom(
-      await _channel.invokeMethod<Object?>('pickFile'),
-    );
-    return _asString(res['path']);
-  }
+  Future<String> pickFile() => QFlutter.video.pickFile();
 
   Future<VideoState> refreshInfo() async {
     final int id = _requireVideoId();
-    final Map<Object?, Object?> res = _mapFrom(
-      await _channel.invokeMethod<Object?>('getInfo', <String, Object?>{
-        'videoId': id,
-      }),
-    );
-    final VideoState next = VideoState.fromMap(res);
+    final VideoState next = await QFlutter.video.getInfo(id);
     if (next.videoId == id) {
       _state = next;
       _notify();
@@ -457,14 +178,10 @@ class VideoController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _VideoEventBus.unregister(this);
+    unawaited(_stateSub?.cancel());
     final int? id = _videoId;
     if (id != null) {
-      _channel
-          .invokeMethod<Object?>('destroyVideo', <String, Object?>{
-            'videoId': id,
-          })
-          .then<void>((_) {}, onError: (Object _) {});
+      unawaited(QFlutter.video.destroyVideo(id).catchError((Object _) {}));
     }
     super.dispose();
   }
@@ -531,7 +248,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
   }
 
   String _describeError(Object error) {
-    if (error is PlatformException) {
+    if (error is QFlutterException) {
       final String? message = error.message;
       if (message != null && message.isNotEmpty) return message;
       return error.code;
@@ -695,7 +412,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
           ],
         ),
         const Spacer(),
-        _StatePill(state: state.state),
+        _StatePill(state: state.state.wire),
         const SizedBox(width: 10),
         _HeaderButton(
           key: const ValueKey<String>('open-video'),
@@ -751,7 +468,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     if (error != null && error.isNotEmpty) {
       hint = '无法播放，请检查文件或重试';
     } else if (state.hasSource) {
-      hint = state.state == 'loading' ? '正在加载媒体…' : '等待首帧…';
+      hint = state.state == MediaState.loading ? '正在加载媒体…' : '等待首帧…';
     } else {
       hint = '打开视频开始播放';
     }
@@ -970,7 +687,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
             const SizedBox(height: 10),
             _InfoRow(
               label: '状态',
-              value: state.state,
+              value: state.state.wire,
               valueKey: const ValueKey<String>('state-label'),
             ),
             _InfoRow(
