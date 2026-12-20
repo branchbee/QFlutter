@@ -2,11 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qflutter/qflutter.dart';
 
 import 'audio_spectrum_page.dart';
+import 'benchmark/benchmark_page.dart';
 import 'codec_test_page.dart';
 import 'cursor_test_page.dart';
 import 'feishu_chat_list_page.dart';
 import 'games/brick_breaker/brick_breaker_page.dart';
+import 'games/space_shooter/space_shooter_page.dart';
 import 'input_test_page.dart';
+import 'perf/particle_bench_page.dart';
 import 'system_test_page.dart';
 import 'texture_test_page.dart';
 import 'video_player_page.dart';
@@ -32,6 +35,9 @@ final ValueNotifier<Set<int>> systemTestViews =
 /// Views that render the Brick Breaker mini game instead of the demo.
 final ValueNotifier<Set<int>> gameViews = ValueNotifier<Set<int>>(<int>{});
 
+/// Views that render the Space Shooter mini game instead of the demo.
+final ValueNotifier<Set<int>> shooterViews = ValueNotifier<Set<int>>(<int>{});
+
 /// Views that render the external-texture (Texture widget) test page instead
 /// of the demo.
 final ValueNotifier<Set<int>> textureTestViews =
@@ -52,6 +58,12 @@ final ValueNotifier<Set<int>> audioSpectrumViews =
 
 /// Views that render the video player instead of the demo.
 final ValueNotifier<Set<int>> videoViews = ValueNotifier<Set<int>>(<int>{});
+
+/// Views that render the particle performance bench instead of the demo.
+final ValueNotifier<Set<int>> perfBenchViews = ValueNotifier<Set<int>>(<int>{});
+
+/// Views that render the flutter-benchmark rendering stress suite.
+final ValueNotifier<Set<int>> benchmarkViews = ValueNotifier<Set<int>>(<int>{});
 
 /// Build with `--dart-define=QFLUTTER_CURSOR_TEST=true` to show the cursor test
 /// page in every view (handy for verifying the plugin without navigating the
@@ -108,11 +120,14 @@ class _MultiViewAppState extends State<MultiViewApp>
         codecTestViews,
         systemTestViews,
         gameViews,
+        shooterViews,
         textureTestViews,
         webViewTextureViews,
         feishuChatViews,
         audioSpectrumViews,
         videoViews,
+        perfBenchViews,
+        benchmarkViews,
       ]),
       builder: (context, _) {
         return ViewCollection(
@@ -130,8 +145,17 @@ class _MultiViewAppState extends State<MultiViewApp>
   }
 
   Widget _pageForView(int viewId) {
+    if (benchmarkViews.value.contains(viewId)) {
+      return BenchmarkPage(viewId: viewId);
+    }
+    if (perfBenchViews.value.contains(viewId)) {
+      return ParticleBenchPage(viewId: viewId);
+    }
     if (gameViews.value.contains(viewId)) {
       return BrickBreakerPage(viewId: viewId);
+    }
+    if (shooterViews.value.contains(viewId)) {
+      return SpaceShooterPage(viewId: viewId);
     }
     if (textureTestViews.value.contains(viewId)) {
       return TextureTestPage(viewId: viewId);
@@ -342,6 +366,48 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
+  Future<void> _openSpaceShooterWindow() async {
+    try {
+      final viewId = await QFlutter.window.openWindow(
+        width: 560,
+        height: 800,
+        title: 'QFlutter Space Shooter',
+        frameless: true,
+      );
+      shooterViews.value = <int>{...shooterViews.value, viewId};
+    } on QFlutterException catch (error) {
+      _showError(error);
+    }
+  }
+
+  Future<void> _openParticleBenchWindow() async {
+    try {
+      final viewId = await QFlutter.window.openWindow(
+        width: 1100,
+        height: 760,
+        title: 'QFlutter Particle Bench',
+        frameless: true,
+      );
+      perfBenchViews.value = <int>{...perfBenchViews.value, viewId};
+    } on QFlutterException catch (error) {
+      _showError(error);
+    }
+  }
+
+  Future<void> _openBenchmarkWindow() async {
+    try {
+      final viewId = await QFlutter.window.openWindow(
+        width: 1100,
+        height: 760,
+        title: 'QFlutter Benchmark',
+        frameless: true,
+      );
+      benchmarkViews.value = <int>{...benchmarkViews.value, viewId};
+    } on QFlutterException catch (error) {
+      _showError(error);
+    }
+  }
+
   Future<void> _openTextureTestWindow() async {
     try {
       final viewId = await QFlutter.window.openWindow(
@@ -480,9 +546,24 @@ class _MyHomePageState extends State<MyHomePage> {
           alignment: WrapAlignment.center,
           children: [
             FilledButton.icon(
+              onPressed: _openParticleBenchWindow,
+              icon: const Icon(Icons.speed_rounded),
+              label: const Text('性能压测台 / Particle Bench'),
+            ),
+            FilledButton.icon(
+              onPressed: _openBenchmarkWindow,
+              icon: const Icon(Icons.science_rounded),
+              label: const Text('渲染压测套件 / flutter-benchmark'),
+            ),
+            FilledButton.icon(
               onPressed: _openBrickBreakerWindow,
               icon: const Icon(Icons.sports_esports_rounded),
               label: const Text('砖块破坏者小游戏 / Brick Breaker'),
+            ),
+            FilledButton.icon(
+              onPressed: _openSpaceShooterWindow,
+              icon: const Icon(Icons.rocket_launch_rounded),
+              label: const Text('太空战机 / Space Shooter'),
             ),
             FilledButton.icon(
               onPressed: _openTextureTestWindow,
