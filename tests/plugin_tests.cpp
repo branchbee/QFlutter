@@ -1,5 +1,6 @@
 #include "plugins/AppLifecycle.h"
 #include "plugins/JSONMessageCodec.h"
+#include "plugins/LocaleResolver.h"
 #include "plugins/SystemSettings.h"
 
 #include <QByteArray>
@@ -175,11 +176,73 @@ void testSettingsEncoding() {
 
 }  // namespace
 
+FlutterLocale makeLocale(const char* lang, const char* script,
+                         const char* country) {
+    FlutterLocale l{};
+    l.struct_size = sizeof(FlutterLocale);
+    l.language_code = lang;
+    l.script_code = script;
+    l.country_code = country;
+    return l;
+}
+
+void testLocaleParseName() {
+    auto zh = locale_resolver::parseName(QStringLiteral("zh-CN"));
+    CHECK(zh.language == QLatin1String("zh"));
+    CHECK(zh.script.isEmpty());
+    CHECK(zh.country == QLatin1String("CN"));
+
+    auto hans = locale_resolver::parseName(QStringLiteral("zh-Hans-CN"));
+    CHECK(hans.language == QLatin1String("zh"));
+    CHECK(hans.script == QLatin1String("Hans"));
+    CHECK(hans.country == QLatin1String("CN"));
+
+    auto us = locale_resolver::parseName(QStringLiteral("en_US"));
+    CHECK(us.language == QLatin1String("en"));
+    CHECK(us.country == QLatin1String("US"));
+
+    auto bare = locale_resolver::parseName(QStringLiteral("en"));
+    CHECK(bare.language == QLatin1String("en"));
+    CHECK(bare.country.isEmpty());
+}
+
+void testLocaleResolveAmong() {
+    // A fixed storage set lives for the whole block.
+    FlutterLocale lHans = makeLocale("zh", "Hans", "CN");
+    FlutterLocale lTW = makeLocale("zh", nullptr, "TW");
+    FlutterLocale lEn = makeLocale("en", nullptr, "US");
+    FlutterLocale lFr = makeLocale("fr", nullptr, nullptr);
+    const FlutterLocale* supported[] = {&lHans, &lTW, &lEn, &lFr};
+    const size_t n = 4;
+
+    // language + script beats language-only.
+    auto r = locale_resolver::resolveAmong(supported, n, locale_resolver::parseName(QStringLiteral("zh-Hans")));
+    CHECK(r == &lHans);
+
+    // language + country match wins.
+    r = locale_resolver::resolveAmong(supported, n, locale_resolver::parseName(QStringLiteral("zh-CN")));
+    CHECK(r == &lHans);
+
+    // language only returns the first matching-language entry.
+    r = locale_resolver::resolveAmong(supported, n, locale_resolver::parseName(QStringLiteral("zh")));
+    CHECK(r == &lHans);
+
+    // unmatched language returns nullptr.
+    r = locale_resolver::resolveAmong(supported, n, locale_resolver::parseName(QStringLiteral("de-DE")));
+    CHECK(r == nullptr);
+
+    // en-US resolves to the en locale.
+    r = locale_resolver::resolveAmong(supported, n, locale_resolver::parseName(QStringLiteral("en-US")));
+    CHECK(r == &lEn);
+}
+
 int main() {
     testLifecycleStateNames();
     testLifecycleTrackerBasics();
     testLifecycleTrackerMultipleWindows();
     testSettingsEncoding();
+    testLocaleParseName();
+    testLocaleResolveAmong();
 
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

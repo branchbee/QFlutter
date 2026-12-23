@@ -71,6 +71,12 @@ public:
     bool unregisterExternalTexture(int64_t textureId) const;
     bool markExternalTextureFrameAvailable(int64_t textureId) const;
 
+    /// Reports the platform's preferred locales to the engine
+    /// (FlutterEngineUpdateLocales) so PlatformDispatcher.locales is populated.
+    /// |locales| and its FlutterLocale entries must stay valid for the call.
+    /// Must be called on the platform (GUI) thread.
+    bool updateLocales(const FlutterLocale** locales, size_t count) const;
+
 private:
     void releaseAotData();
 

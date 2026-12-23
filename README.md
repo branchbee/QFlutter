@@ -657,6 +657,9 @@ QFlutter/
 │       ├── 07_system_test.png          # 生命周期与系统设置 (lifecycle & settings)
 │       ├── 08_feishu_chat.png          # 飞书风格聊天列表 (Feishu-style chat list)
 │       └── 09_audio_spectrum.png       # 音频频谱播放器 (audio spectrum player)
+├── scripts/
+│   ├── package.sh                      # 一键构建 + 测试 + 部署 + 打包脚本 (build/deploy/zip)
+│   └── package.bat                     # Windows 下经 Git Bash 调用 package.sh
 └── CMakeLists.txt
 ```
 
@@ -792,6 +795,38 @@ QFlutter/
    > with `shutdown_dart_vm_when_done = true`, and calls `FlutterEngineCollectAOTData` after engine shutdown.
 
 > Windows 上可执行 `cmake --build build --target deploy` 调用 `windeployqt`，把 Qt 运行库复制到程序旁边，便于脱离 Qt Creator 直接运行。
+
+### 一键打包 / One-command packaging
+
+**中文**
+
+`scripts/package.sh`（Git Bash 中运行；Windows 也可通过 `scripts\package.bat` 启动）串联完整打包流程：按需配置 CMake（`MinGW Makefiles`）→ 构建全部目标（含 `flutter build bundle` 与资源同步）→ 运行 `ctest` → 用 `windeployqt` 部署 Qt 运行库、平台/多媒体插件、FFmpeg 与 MinGW 运行库 → 复制 `QFlutter.exe`、`flutter_engine.dll`、`icudtl.dat`、`WebView2Loader.dll` 与 `flutter_assets/` → 校验必需文件 → 生成 `dist/QFlutter-debug-win64.zip`。
+
+```bash
+./scripts/package.sh                        # Debug 构建 + 测试 + 打包 zip
+./scripts/package.sh --skip-build           # 复用现有构建产物，仅重新部署打包
+./scripts/package.sh --release --no-tests   # Release 构建，不跑测试
+./scripts/package.sh --with-aot --name QFlutter-debug-aot-win64
+./scripts/package.sh --no-zip               # 只保留 dist/<name>/ 目录
+```
+
+- 工具链自动探测：Qt（`--qt` / `$QT_ROOT` / CMakeCache `CMAKE_PREFIX_PATH` / `D:/software/QT/*/mingw_64` 等）、MinGW（`--mingw-bin` / CMakeCache `CMAKE_CXX_COMPILER` / Qt `Tools/mingw*_64`）、CMake（`--cmake` / PATH / CMakeCache / Qt `Tools/CMake*`）、Flutter（`--flutter` / `$FLUTTER_EXECUTABLE` / CMakeCache / PATH）；可用 `--build-dir`、`--dist`、`-j` 覆盖，`--help` 查看全部选项。
+- 默认每次清空并重建 `dist/<name>/`；构建目录不存在时会自动 `cmake -S . -B <build-dir> -G "MinGW Makefiles"`，首次缺少 `flutter_app/.dart_tool/package_config.json` 时先执行 `flutter pub get`。仓库自带的 `flutter_engine.dll` 是 debug/JIT 引擎；`--with-aot` 仅把 `flutter_aot/` 一并放入包内（实际运行 AOT 仍需 AOT 版引擎）。
+
+**English**
+
+`scripts/package.sh` (run from Git Bash, or launch `scripts\package.bat` on Windows) chains the full packaging pipeline: configure CMake on demand (`MinGW Makefiles`) → build all targets (including `flutter build bundle` and asset sync) → run `ctest` → deploy the Qt runtime, platform/multimedia plugins, FFmpeg and MinGW runtime with `windeployqt` → copy `QFlutter.exe`, `flutter_engine.dll`, `icudtl.dat`, `WebView2Loader.dll` and `flutter_assets/` → verify required files → produce `dist/QFlutter-debug-win64.zip`.
+
+```bash
+./scripts/package.sh                        # Debug build + tests + zip
+./scripts/package.sh --skip-build           # repackage from existing build output
+./scripts/package.sh --release --no-tests   # Release build without tests
+./scripts/package.sh --with-aot --name QFlutter-debug-aot-win64
+./scripts/package.sh --no-zip               # keep only dist/<name>/
+```
+
+- Toolchain auto-detection: Qt (`--qt` / `$QT_ROOT` / CMakeCache `CMAKE_PREFIX_PATH` / `D:/software/QT/*/mingw_64`, ...), MinGW (`--mingw-bin` / CMakeCache `CMAKE_CXX_COMPILER` / Qt `Tools/mingw*_64`), CMake (`--cmake` / PATH / CMakeCache / Qt `Tools/CMake*`), Flutter (`--flutter` / `$FLUTTER_EXECUTABLE` / CMakeCache / PATH). Override with `--build-dir`, `--dist`, `-j`; see `--help` for every option.
+- Each run wipes and rebuilds `dist/<name>/`. A missing build directory is configured automatically with `cmake -S . -B <build-dir> -G "MinGW Makefiles"`, and `flutter pub get` runs first when `flutter_app/.dart_tool/package_config.json` is absent. The bundled `flutter_engine.dll` is a debug/JIT engine; `--with-aot` only adds `flutter_aot/` to the package (running AOT still requires an AOT-enabled engine).
 
 ## 当前状态 / Status
 

@@ -5,6 +5,7 @@
 #include "plugins/ClipboardPlugin.h"
 #include "plugins/CodecTestPlugin.h"
 #include "plugins/LifecyclePlugin.h"
+#include "plugins/LocalizationPlugin.h"
 #include "plugins/MouseCursorPlugin.h"
 #include "plugins/SettingsPlugin.h"
 #include "plugins/TextInputPlugin.h"
@@ -34,6 +35,7 @@ int PluginLoader::loadBuiltins() {
     if (load(std::make_unique<MouseCursorPlugin>())) ++loaded;
     if (load(std::make_unique<LifecyclePlugin>())) ++loaded;
     if (load(std::make_unique<SettingsPlugin>())) ++loaded;
+    if (load(std::make_unique<LocalizationPlugin>())) ++loaded;
     if (load(std::make_unique<TexturePlugin>())) ++loaded;
     if (load(std::make_unique<WebTexturePlugin>())) ++loaded;
     if (load(std::make_unique<AudioPlugin>())) ++loaded;

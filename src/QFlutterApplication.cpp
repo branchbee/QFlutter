@@ -1,6 +1,7 @@
 #include "QFlutterApplication.h"
 #include "QtWindow.h"
 #include "log/log.h"
+#include "plugins/LocaleResolver.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -406,6 +407,10 @@ bool QFlutterApplication::startEngine() {
     args.vsync_callback = &FlutterVsyncScheduler::vsyncCallback;
     // Dart MethodChannel bridge: routes calls to loaded plugins (e.g. qflutter/window).
     args.platform_message_callback = &FlutterPlatformChannel::messageCallback;
+    // Localization: lets the framework resolve the app's supported locale that
+    // best matches the OS UI language (PlatformDispatcher.computePlatformResolvedLocale).
+    // The active locale list itself is pushed by LocalizationPlugin on engine start.
+    args.compute_platform_resolved_locale_callback = &locale_resolver::computePlatformResolvedLocale;
     // Multi-view compositor: the engine renders each view into an offscreen FBO
     // and asks the renderer to present it.
     args.compositor = m_renderer.compositor();

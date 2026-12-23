@@ -143,6 +143,8 @@ add_executable(qflutter
   src/plugins/FlutterPlugin.cpp
   src/plugins/JSONMessageCodec.cpp
   src/plugins/LifecyclePlugin.cpp
+  src/plugins/LocalizationPlugin.cpp
+  src/plugins/LocaleResolver.cpp
   src/plugins/MouseCursorPlugin.cpp
   src/plugins/SettingsPlugin.cpp
   src/plugins/SpectrumAnalyzer.cpp
@@ -181,6 +183,8 @@ add_executable(qflutter
   include/plugins/FlutterMethodCodec.h
   include/plugins/JSONMessageCodec.h
   include/plugins/LifecyclePlugin.h
+  include/plugins/LocalizationPlugin.h
+  include/plugins/LocaleResolver.h
   include/plugins/MouseCursorPlugin.h
   include/plugins/SettingsPlugin.h
   include/plugins/SpectrumAnalyzer.h
@@ -395,11 +399,13 @@ if(BUILD_TESTING)
     tests/plugin_tests.cpp
     src/plugins/AppLifecycle.cpp
     src/plugins/JSONMessageCodec.cpp
+    src/plugins/LocaleResolver.cpp
     src/plugins/StandardMessageCodec.cpp
     src/plugins/SystemSettings.cpp
   )
   target_include_directories(qflutter_plugin_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${FLUTTER_EMBEDDER_INCLUDE_DIR}"
   )
   target_link_libraries(qflutter_plugin_tests PRIVATE Qt6::Core)
   add_test(NAME plugin_tests COMMAND qflutter_plugin_tests)

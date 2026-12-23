@@ -3,15 +3,16 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:qflutter/qflutter.dart';
 
-/// Diagnostic / test page for the host `flutter/lifecycle` and
-/// `flutter/settings` plugins.
+/// Diagnostic / test page for the host `flutter/lifecycle`, `flutter/settings`
+/// and `flutter/localization` plugins.
 ///
-/// The host pushes application lifecycle states (resumed / inactive / hidden)
-/// and system settings (platform brightness, text scale factor, 24-hour clock)
-/// into the engine. This page displays what Dart's bindings actually received
-/// and records lifecycle transitions, so both plugins can be verified without
-/// extra tooling: minimize or restore the window, switch focus to another
-/// window, or change the Windows text scale / theme while the page is open.
+/// The host pushes application lifecycle states (resumed / inactive / hidden),
+/// system settings (platform brightness, text scale factor, 24-hour clock) and
+/// the OS UI locale into the engine. This page displays what Dart's bindings
+/// actually received and records lifecycle transitions, so the plugins can be
+/// verified without extra tooling: minimize or restore the window, switch focus
+/// to another window, change the Windows text scale / theme, or read the
+/// reported locale and the result of `computePlatformResolvedLocale`.
 class SystemTestPage extends StatefulWidget {
   const SystemTestPage({super.key, required this.viewId});
 
@@ -21,7 +22,8 @@ class SystemTestPage extends StatefulWidget {
   State<SystemTestPage> createState() => _SystemTestPageState();
 }
 
-class _SystemTestPageState extends State<SystemTestPage> {
+class _SystemTestPageState extends State<SystemTestPage>
+    with WidgetsBindingObserver {
   static const int _maxHistory = 8;
 
   AppLifecycleState? _lifecycleState;
@@ -37,6 +39,7 @@ class _SystemTestPageState extends State<SystemTestPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final LifecycleApi lifecycle = QFlutter.lifecycle;
     final SettingsApi settings = QFlutter.settings;
     _lifecycleState = lifecycle.current;
@@ -49,7 +52,13 @@ class _SystemTestPageState extends State<SystemTestPage> {
   }
 
   @override
+  void didChangeLocales(List<Locale>? locales) {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _lifecycleSubscription?.cancel();
     _settingsSubscription?.cancel();
     super.dispose();
@@ -111,15 +120,30 @@ class _SystemTestPageState extends State<SystemTestPage> {
         ? '-'
         : _history.map((state) => state.name).join(' → ');
 
+    final dispatcher = WidgetsBinding.instance.platformDispatcher;
+    final String localeStr = dispatcher.locales.isEmpty
+        ? '-'
+        : dispatcher.locales.map((Locale l) => l.toLanguageTag()).join(', ');
+    // Probe how the host resolves the OS language against an app locale set.
+    const List<Locale> supported = <Locale>[
+      Locale('en'),
+      Locale('zh', 'CN'),
+      Locale('zh', 'TW'),
+      Locale('ja'),
+    ];
+    final Locale? resolved = dispatcher.computePlatformResolvedLocale(supported);
+    final String resolvedStr = resolved?.toLanguageTag() ?? '-';
+
     return Scaffold(
       appBar: AppBar(
         title: Text('生命周期/设置测试 · View ${widget.viewId}'),
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             Text(
               'Lifecycle & Settings',
               style: Theme.of(context).textTheme.headlineSmall,
@@ -149,17 +173,24 @@ class _SystemTestPageState extends State<SystemTestPage> {
               label: '24 小时制 / 24-hour clock',
               value: '$use24Hour',
             ),
+            _infoRow(
+              context,
+              icon: Icons.translate_rounded,
+              label: '平台语言 / Platform locales',
+              value: localeStr,
+            ),
+            _infoRow(
+              context,
+              icon: Icons.language_rounded,
+              label: '解析语言 / Resolved (en/zh/ja)',
+              value: resolvedStr,
+            ),
             const SizedBox(height: 8),
             Text(
               '历史 / History: $history',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 8),
-            Text(
-              '最小化 / 还原窗口、切换焦点或修改 Windows 主题/文字缩放后，这里会同步更新。',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 16),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -174,15 +205,16 @@ class _SystemTestPageState extends State<SystemTestPage> {
                 ),
               ],
             ),
-            const Spacer(),
+            const SizedBox(height: 12),
             Opacity(
               opacity: 0.6,
               child: Text(
-                'View ID: ${widget.viewId} · host plugins: flutter/lifecycle, flutter/settings',
+                'View ID: ${widget.viewId} · host plugins: flutter/lifecycle, flutter/settings, flutter/localization',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-          ],
+            ],
+          ),
         ),
       ),
     );

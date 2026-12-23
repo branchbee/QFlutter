@@ -196,3 +196,14 @@ bool FlutterEngineManager::markExternalTextureFrameAvailable(int64_t textureId) 
     }
     return true;
 }
+
+bool FlutterEngineManager::updateLocales(const FlutterLocale** locales, size_t count) const {
+    FlutterEngine eng = engine();
+    if (!eng || !locales || count == 0) return false;
+    const auto result = FlutterEngineUpdateLocales(eng, locales, count);
+    if (result != kSuccess) {
+        logW(kEngine) << "FlutterEngineUpdateLocales failed:" << static_cast<int>(result);
+        return false;
+    }
+    return true;
+}
