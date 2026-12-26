@@ -62,6 +62,13 @@ void QtWindowManager::setMinimumSize(QtWindow* window, int width, int height) {
     window->setMinimumSize(QSize(width, height));
 }
 
+void QtWindowManager::setMaximumSize(QtWindow* window, int width, int height) {
+    if (!window) return;
+    // A non-positive dimension means "no upper bound".
+    window->setMaximumSize(QSize(width > 0 ? width : kNoMaximumSize,
+                                 height > 0 ? height : kNoMaximumSize));
+}
+
 bool QtWindowManager::centerWindow(QtWindow* window) {
     if (!window) return false;
     QScreen* screen = window->screen();

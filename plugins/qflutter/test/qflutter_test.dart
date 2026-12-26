@@ -200,6 +200,83 @@ void main() {
       expect(state.maximized, isTrue);
       expect(state.size, const Size(1100, 720));
     });
+
+    test('setTitle sends the title string', () async {
+      mock(channel, (call) async {
+        expect(call.method, 'setTitle');
+        expect((call.arguments as Map)['title'], 'Hello');
+        expect((call.arguments as Map)['viewId'], 2.0);
+        return null;
+      });
+      await QFlutter.window.setTitle('Hello', viewId: 2);
+    });
+
+    test('getTitle returns the host string', () async {
+      mock(channel, (call) async {
+        expect(call.method, 'getTitle');
+        return 'My Window';
+      });
+      expect(await QFlutter.window.getTitle(), 'My Window');
+    });
+
+    test('setMaxSize sends doubles and 0 clears', () async {
+      mock(channel, (call) async {
+        expect(call.method, 'setMaxSize');
+        final args = call.arguments as Map;
+        expect(args['width'], 1600.0);
+        expect(args['height'], 0.0);
+        return null;
+      });
+      await QFlutter.window.setMaxSize(1600, 0);
+    });
+
+    test('setMaxSize rejects negative before calling host', () async {
+      await expectLater(
+        QFlutter.window.setMaxSize(-1, 100),
+        throwsA(isA<QFlutterException>()
+            .having((e) => e.code, 'code', 'INVALID_ARGS')),
+      );
+    });
+
+    test('setResizable forwards the enabled flag', () async {
+      mock(channel, (call) async {
+        expect(call.method, 'setResizable');
+        expect((call.arguments as Map)['enabled'], false);
+        return null;
+      });
+      await QFlutter.window.setResizable(false);
+    });
+
+    test('setIcon forwards the path and clears with empty string', () async {
+      final seen = <Object?>[];
+      mock(channel, (call) async {
+        expect(call.method, 'setIcon');
+        seen.add((call.arguments as Map)['path']);
+        return null;
+      });
+      await QFlutter.window.setIcon('C:/app/icon.png');
+      await QFlutter.window.setIcon(null);
+      expect(seen, ['C:/app/icon.png', '']);
+    });
+
+    test('requestAttention sends count/continuous', () async {
+      mock(channel, (call) async {
+        expect(call.method, 'requestAttention');
+        final args = call.arguments as Map;
+        expect(args['count'], 5.0);
+        expect(args['continuous'], false);
+        return null;
+      });
+      await QFlutter.window.requestAttention(count: 5);
+    });
+
+    test('requestAttention rejects out-of-range count before calling host', () async {
+      await expectLater(
+        QFlutter.window.requestAttention(count: 0),
+        throwsA(isA<QFlutterException>()
+            .having((e) => e.code, 'code', 'INVALID_ARGS')),
+      );
+    });
   });
 
   group('audio inbound events', () {

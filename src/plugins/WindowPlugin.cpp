@@ -7,13 +7,17 @@
 #include "log/log.h"
 #include "plugins/StandardMessageCodec.h"
 
+#include <QFileInfo>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QScreen>
 #include <QTimer>
 #include <QWindow>
 #include <QtMath>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -87,6 +91,53 @@ void setWindowAlwaysOnTop(QtWindow* win, bool enabled) {
     }
 #endif
     win->setFlag(Qt::WindowStaysOnTopHint, enabled);
+}
+
+// Toggles the native resize affordances (thick border + maximize/minimize
+// caption buttons). On Windows this edits the HWND style directly so the frame
+// and caption react immediately; elsewhere it falls back to clamping the
+// maximum size (0 clears it) so the window cannot be dragged-resized.
+void setWindowResizable(QtWindow* win, QtWindowManager* windows, bool enabled) {
+#ifdef Q_OS_WIN
+    if (HWND hwnd = reinterpret_cast<HWND>(win->winId())) {
+        const LONG_PTR clear = WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX;
+        LONG_PTR style = ::GetWindowLongPtrW(hwnd, GWL_STYLE);
+        style = enabled ? (style | clear) : (style & ~clear);
+        ::SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                           SWP_FRAMECHANGED);
+        return;
+    }
+#endif
+    if (windows) {
+        if (enabled) {
+            windows->setMaximumSize(win, 0, 0);
+        } else {
+            windows->setMaximumSize(win, win->width(), win->height());
+        }
+    }
+}
+
+// Flashes the window's taskbar button / title bar to draw attention without
+// stealing focus. |count| flashes (0 keeps flashing until the window is set
+// foreground). No portable Qt equivalent exists, so non-Windows hosts no-op.
+bool requestWindowAttention(QtWindow* win, uint32_t count) {
+#ifdef Q_OS_WIN
+    if (HWND hwnd = reinterpret_cast<HWND>(win->winId())) {
+        FLASHWINFO info{};
+        info.cbSize = sizeof(info);
+        info.hwnd = hwnd;
+        info.dwFlags = FLASHW_ALL | FLASHW_TIMERNOFG;
+        info.uCount = count;
+        info.dwTimeout = 0;
+        return ::FlashWindowEx(&info) != FALSE;
+    }
+#else
+    Q_UNUSED(win);
+    Q_UNUSED(count);
+#endif
+    return false;
 }
 
 }  // namespace
@@ -214,6 +265,12 @@ QByteArray WindowPlugin::handleMethodCall(const FlutterMethodCall& call) {
     if (method == QLatin1String("setOpacity")) return handleSetOpacity(call);
     if (method == QLatin1String("setFrameless")) return handleSetFrameless(call);
     if (method == QLatin1String("setFullScreen")) return handleSetFullScreen(call);
+    if (method == QLatin1String("setTitle")) return handleSetTitle(call);
+    if (method == QLatin1String("getTitle")) return handleGetTitle(call);
+    if (method == QLatin1String("setMaxSize")) return handleSetMaxSize(call);
+    if (method == QLatin1String("setResizable")) return handleSetResizable(call);
+    if (method == QLatin1String("setIcon")) return handleSetIcon(call);
+    if (method == QLatin1String("requestAttention")) return handleRequestAttention(call);
     if (method == QLatin1String("minimize")) return handleMinimize(call);
     if (method == QLatin1String("maximize")) return handleMaximize(call);
     if (method == QLatin1String("restore")) return handleRestore(call);
@@ -380,6 +437,84 @@ QByteArray WindowPlugin::handleSetFullScreen(const FlutterMethodCall& call) {
     const bool enabled = call.boolean(QStringLiteral("enabled"), true);
     win->setWindowState(enabled ? Qt::WindowFullScreen : Qt::WindowNoState);
     markDirty(win);
+    return FlutterMethodCodec::encodeSuccessVoid();
+}
+
+QByteArray WindowPlugin::handleSetTitle(const FlutterMethodCall& call) {
+    QtWindow* win = windowForCall(call);
+    if (!win) return noSuchWindow();
+    win->setTitle(call.string(QStringLiteral("title"), QString()));
+    return FlutterMethodCodec::encodeSuccessVoid();
+}
+
+QByteArray WindowPlugin::handleGetTitle(const FlutterMethodCall& call) {
+    QtWindow* win = windowForCall(call);
+    if (!win) return noSuchWindow();
+    return FlutterMethodCodec::encodeSuccess(FlutterValue::string(win->title()));
+}
+
+QByteArray WindowPlugin::handleSetMaxSize(const FlutterMethodCall& call) {
+    QtWindow* win = windowForCall(call);
+    if (!win) return noSuchWindow();
+    const double width = call.number(QStringLiteral("width"), 0.0);
+    const double height = call.number(QStringLiteral("height"), 0.0);
+    if (!std::isfinite(width) || !std::isfinite(height) || width < 0.0 ||
+        height < 0.0 || width > kMaxWindowDimension || height > kMaxWindowDimension) {
+        return FlutterMethodCodec::encodeError(
+            QStringLiteral("INVALID_ARGS"),
+            QStringLiteral("Maximum size must be non-negative and finite (0 clears)."));
+    }
+    if (m_windows) {
+        m_windows->setMaximumSize(win, static_cast<int>(qRound(width)),
+                                  static_cast<int>(qRound(height)));
+    }
+    return FlutterMethodCodec::encodeSuccessVoid();
+}
+
+QByteArray WindowPlugin::handleSetResizable(const FlutterMethodCall& call) {
+    QtWindow* win = windowForCall(call);
+    if (!win) return noSuchWindow();
+    setWindowResizable(win, m_windows, call.boolean(QStringLiteral("enabled"), true));
+    return FlutterMethodCodec::encodeSuccessVoid();
+}
+
+QByteArray WindowPlugin::handleSetIcon(const FlutterMethodCall& call) {
+    QtWindow* win = windowForCall(call);
+    if (!win) return noSuchWindow();
+    const QString path = call.string(QStringLiteral("path"), QString());
+    if (path.isEmpty()) {
+        win->setIcon(QIcon());  // Fall back to the default application icon.
+        return FlutterMethodCodec::encodeSuccessVoid();
+    }
+    if (!QFileInfo(path).isFile()) {
+        return FlutterMethodCodec::encodeError(
+            QStringLiteral("ICON_NOT_FOUND"),
+            QStringLiteral("No icon file at '%1'.").arg(path));
+    }
+    QIcon icon(path);
+    if (icon.isNull()) {
+        return FlutterMethodCodec::encodeError(
+            QStringLiteral("ICON_UNAVAILABLE"),
+            QStringLiteral("Could not load an icon from '%1'.").arg(path));
+    }
+    win->setIcon(icon);
+    return FlutterMethodCodec::encodeSuccessVoid();
+}
+
+QByteArray WindowPlugin::handleRequestAttention(const FlutterMethodCall& call) {
+    QtWindow* win = windowForCall(call);
+    if (!win) return noSuchWindow();
+    const bool continuous = call.boolean(QStringLiteral("continuous"), false);
+    uint32_t count = 3;
+    if (!continuous) {
+        const double requested = call.number(QStringLiteral("count"), 3.0);
+        if (std::isfinite(requested) && requested > 0.0) {
+            count = static_cast<uint32_t>(std::min(requested, 100.0));
+        }
+    }
+    if (!requestWindowAttention(win, continuous ? 0u : count)) {
+        logD(kPlatform) << "requestAttention unsupported or failed for view" << win->viewId();
+    }
     return FlutterMethodCodec::encodeSuccessVoid();
 }
 

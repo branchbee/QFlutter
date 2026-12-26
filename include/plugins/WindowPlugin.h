@@ -12,11 +12,13 @@ class QtWindow;
 
 /// Host side of the "qflutter/window" MethodChannel.
 ///
-/// Basic geometry: getSize, setSize, setMinSize, center, createWindow,
-/// closeWindow. Window-shell capabilities for custom title bars: setAlwaysOnTop,
-/// setOpacity, setFrameless, setFullScreen, minimize, maximize, restore,
-/// toggleMaximize, getWindowState, getPosition, setPosition, getBounds,
-/// setBounds, getScreens, startSystemMove, startSystemResize.
+/// Basic geometry: getSize, setSize, setMinSize, setMaxSize, center,
+/// createWindow, closeWindow. Window-shell capabilities for custom title bars:
+/// setAlwaysOnTop, setOpacity, setFrameless, setFullScreen, setResizable,
+/// minimize, maximize, restore, toggleMaximize, getWindowState, getPosition,
+/// setPosition, getBounds, setBounds, getScreens, startSystemMove,
+/// startSystemResize. Title/icon: setTitle, getTitle, setIcon, and
+/// requestAttention (flashes the taskbar entry).
 ///
 /// The plugin also pushes "onWindowState" method calls back to Dart whenever a
 /// window's state (maximized/minimized/fullscreen/active/visible/geometry)
@@ -47,6 +49,12 @@ private:
     QByteArray handleSetOpacity(const FlutterMethodCall& call);
     QByteArray handleSetFrameless(const FlutterMethodCall& call);
     QByteArray handleSetFullScreen(const FlutterMethodCall& call);
+    QByteArray handleSetTitle(const FlutterMethodCall& call);
+    QByteArray handleGetTitle(const FlutterMethodCall& call);
+    QByteArray handleSetMaxSize(const FlutterMethodCall& call);
+    QByteArray handleSetResizable(const FlutterMethodCall& call);
+    QByteArray handleSetIcon(const FlutterMethodCall& call);
+    QByteArray handleRequestAttention(const FlutterMethodCall& call);
     QByteArray handleMinimize(const FlutterMethodCall& call);
     QByteArray handleMaximize(const FlutterMethodCall& call);
     QByteArray handleRestore(const FlutterMethodCall& call);

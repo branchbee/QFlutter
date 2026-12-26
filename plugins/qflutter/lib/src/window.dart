@@ -181,6 +181,18 @@ class WindowApi {
     );
   }
 
+  /// Sets the maximum window size (0 for a dimension clears that upper bound).
+  Future<void> setMaxSize(num width, num height, {int? viewId}) async {
+    if (!width.isFinite || !height.isFinite || width < 0 || height < 0) {
+      throw const QFlutterException('INVALID_ARGS', 'Maximum size must be finite and non-negative.');
+    }
+    return qInvokeVoid(
+      _channel,
+      'setMaxSize',
+      _args(viewId, {'width': width.toDouble(), 'height': height.toDouble()}),
+    );
+  }
+
   /// Centers the window on its screen.
   Future<void> center({int? viewId}) => qInvokeVoid(_channel, 'center', _args(viewId));
 
@@ -241,6 +253,43 @@ class WindowApi {
         'setFullScreen',
         _args(viewId, {'enabled': enabled}),
       );
+
+  /// Sets the native window title (shown by the OS title bar / taskbar).
+  Future<void> setTitle(String title, {int? viewId}) =>
+      qInvokeVoid(_channel, 'setTitle', _args(viewId, {'title': title}));
+
+  /// Reads the current native window title.
+  Future<String> getTitle({int? viewId}) async {
+    final result = await qInvoke<Object?>(_channel, 'getTitle', _args(viewId));
+    return qStr(result);
+  }
+
+  /// Enables/disables user resizing. On Windows this also toggles the
+  /// maximize/minimize caption buttons; it is independent of [setSize].
+  Future<void> setResizable(bool enabled, {int? viewId}) => qInvokeVoid(
+        _channel,
+        'setResizable',
+        _args(viewId, {'enabled': enabled}),
+      );
+
+  /// Sets the window/taskbar icon from a file or `:/` resource [path].
+  /// Pass null or an empty string to restore the default application icon.
+  Future<void> setIcon(String? path, {int? viewId}) =>
+      qInvokeVoid(_channel, 'setIcon', _args(viewId, {'path': path ?? ''}));
+
+  /// Flashes the taskbar button / title bar to grab attention without stealing
+  /// focus. [continuous] keeps flashing until the window is brought forward;
+  /// otherwise it flashes [count] times.
+  Future<void> requestAttention({int count = 3, bool continuous = false, int? viewId}) async {
+    if (!continuous && (count < 1 || count > 100)) {
+      throw const QFlutterException('INVALID_ARGS', 'Flash count must be within [1, 100].');
+    }
+    return qInvokeVoid(
+      _channel,
+      'requestAttention',
+      _args(viewId, {'count': count.toDouble(), 'continuous': continuous}),
+    );
+  }
 
   Future<void> minimize({int? viewId}) => qInvokeVoid(_channel, 'minimize', _args(viewId));
   Future<void> maximize({int? viewId}) => qInvokeVoid(_channel, 'maximize', _args(viewId));
